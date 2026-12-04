@@ -212,21 +212,47 @@
     .faq-item { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:1.25rem 1.5rem; }
     .faq-q { font-weight:700; color:var(--text); margin-bottom:0.5rem; font-size:0.97rem; }
     .faq-a { color:var(--muted); font-size:0.875rem; line-height:1.7; }
+
+    /* no stretched first screen: text starts just under the menu */
+    .hero { min-height: auto; padding-top: 7rem; }
+    .lang-btn { white-space: nowrap; }
+    .nav-links a { white-space: nowrap; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 420px) {
+      nav { padding: 0.8rem 0.75rem; }
+      .hero { padding-top: 6rem; }
+      .nav-brand { gap: 0.5rem; font-size: 0.95rem; }
+      .nav-right { gap: 0.4rem; }
+      .nav-right .btn-store { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
+      .lang-btn { padding: 0.4rem 0.5rem; }
+    }
+    @media (max-width: 360px) {
+      nav { padding: 0.8rem 0.5rem; }
+      .nav-right .btn-store svg { display: none; }
+      .nav-right .btn-store { padding: 0.5rem 0.55rem; font-size: 0.75rem; }
+      .section-title { hyphens: auto; overflow-wrap: break-word; }
+    }
+    .shot { display: block; width: 100%; height: auto; }
+    .section-desc a, .card p a { color: var(--cyan); }
+    .platform { display: flex; flex-direction: column; align-items: flex-start; }
+    .platform .cta-buttons, .platform .actions { display: flex; flex-wrap: wrap; justify-content: flex-start; margin-top: 1.25rem; gap: 0.6rem; }
+    .platform-art { border-radius: var(--radius); margin-bottom: 1.25rem; }
+    .guide-more { margin-top: 2rem; }
+    .guide-more .btn { white-space: normal; text-align: center; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 1rem; margin-top: 3rem; }
   </style>
 </head>
 <body>
   <nav>
     <a href="https://focusflowpc.pages.dev/" class="nav-brand">
-      <img src="https://focusflowpc.pages.dev/assets/focusflow-icon.png" alt="FocusFlow" class="nav-logo" />
+      <img src="../assets/focusflow-mark.png" alt="FocusFlow" class="nav-logo" />
       FocusFlow
     </a>
     <div class="nav-links">
-      <a href="#launcher">Lanzador de Enfoque</a>
-      <a href="#blocking">Bloqueo</a>
-      <a href="#features">Funciones</a>
       <a href="/es/features/">Características</a>
+      <a href="#how-to-use">Cómo usarlo</a>
+      <a href="#everywhere">Android y navegador</a>
       <a href="/es/blog/">Blog</a>
-      <a href="https://github.com/TITANICBHAI/FocusFlow-PC" target="_blank" rel="noopener">GitHub</a>
     </div>
     <div class="nav-right">
       <div class="lang-switcher" id="langSwitcher">
@@ -371,6 +397,75 @@
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg></div><h3>Gestión de Tareas</h3><p>CRUD completo de tareas con prioridades, fechas de vencimiento, reglas recurrentes y notificaciones de alarma de Windows.</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div><h3>Notas Diarias</h3><p>Un diario privado vinculado a tus datos de sesión. Planifica tu día antes de una sesión y revísalo después — todo almacenado localmente.</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><h3>100% Privado</h3><p>Sin cuenta. Sin internet. Sin análisis. Todos los datos en una base de datos SQLite local con copias de seguridad automáticas. Desinstala la app, borra la carpeta — desaparece completamente.</p></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="how-to-use">
+    <div class="section-label">Cómo usarlo</div>
+    <h2 class="section-title">Prepáralo en cuatro pasos</h2>
+    <p class="section-desc">El bloqueo de sitios web, las reglas de red y el Modo nuclear requieren ejecutar FocusFlow como administrador.</p>
+    <div class="grid-4">
+      <div class="card">
+        <h3>1. Elige qué bloquear</h3>
+        <p>Abre <b>Bloquear Apps</b> y añade tus apps en la pestaña <b>Siempre Bloquear</b>.</p>
+        <p><a href="../how-to-use/#apps" hreflang="en">Bloquear tus primeras apps</a></p>
+      </div>
+      <div class="card">
+        <h3>2. Inicia una sesión</h3>
+        <p>Abre <b>Enfoque</b>, fija la duración y empieza. Tu lista de bloqueo se aplica mientras dura.</p>
+        <p><a href="../how-to-use/#sessions" hreflang="en">Opciones de la sesión</a></p>
+      </div>
+      <div class="card">
+        <h3>3. Haz que cueste salir</h3>
+        <p>Usa <b>Lanzador de Enfoque</b> para permitir solo las apps elegidas, o <b>Bloqueo independiente</b> para un bloqueo con tiempo.</p>
+        <p><a href="../how-to-use/#launcher" hreflang="en">Pasos del Lanzador de Enfoque</a></p>
+      </div>
+      <div class="card">
+        <h3>4. Revisa cómo te fue</h3>
+        <p><b>Bloqueos Activos</b> muestra lo que se aplica ahora. <b>Estadísticas</b> muestra hoy, la semana y el total.</p>
+        <p><a href="../how-to-use/#progress" hreflang="en">Revisar tu progreso</a></p>
+      </div>
+    </div>
+    <p class="guide-more"><a class="btn btn-primary" href="../how-to-use/" hreflang="en">Guía completa de todas las funciones (en inglés)</a></p>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="everywhere">
+    <h2 class="section-title">Cubre también el navegador y el teléfono</h2>
+    <p class="section-desc">FocusFlow para Windows es la app principal. Estos dos son proyectos gratuitos e independientes del mismo creador, y cada uno se configura por separado.</p>
+    <div class="grid-2">
+      <div class="card platform card-featured">
+        <img class="shot platform-art" src="../assets/shots/focusgate.webp" alt="Imagen promocional de FocusGate con su página de bloqueo y temporizador" width="1400" height="560" loading="lazy" />
+        <h3>FocusGate, la extensión del navegador</h3>
+        <p>Bloquea sitios web dentro del navegador, donde una app de Windows no puede ver la dirección de la página.</p>
+        <ul class="feature-list">
+          <li>Sitios y palabras clave, con horarios</li>
+          <li>Límites diarios de tiempo o de visitas por sitio</li>
+          <li>Temporizador de enfoque, sin cuenta, licencia MIT</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk" target="_blank" rel="noopener">Añadir a Edge</a>
+          <a class="btn btn-ghost" href="https://addons.mozilla.org/en-US/firefox/addon/focusgate-web/" target="_blank" rel="noopener">Añadir a Firefox</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev/install.html#chrome" target="_blank" rel="noopener">Chrome (instalación manual)</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">Sitio web</a>
+        </div>
+      </div>
+      <div class="card platform">
+        <h3>FocusFlow para Android</h3>
+        <p>Un bloqueador de apps para tu teléfono, para Android 10 o posterior, sin necesidad de root.</p>
+        <ul class="feature-list">
+          <li>Bloquea apps mediante la accesibilidad de Android, una VPN local y el administrador del dispositivo</li>
+          <li>Puede cerrar YouTube Shorts e Instagram Reels y dejar el resto de la app utilizable</li>
+          <li>Franjas de bloqueo programadas y cuotas diarias</li>
+          <li>Gratis y de código abierto (AGPL-3.0)</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Obtener la app para Android</a>
+        </div>
+      </div>
     </div>
   </section>
 

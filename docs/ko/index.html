@@ -119,22 +119,48 @@
     .faq-item { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:1.25rem 1.5rem; }
     .faq-q { font-weight:700; color:var(--text); margin-bottom:0.5rem; font-size:0.97rem; }
     .faq-a { color:var(--muted); font-size:0.875rem; line-height:1.7; }
+
+    /* no stretched first screen: text starts just under the menu */
+    .hero { min-height: auto; padding-top: 7rem; }
+    .lang-btn { white-space: nowrap; }
+    .nav-links a { white-space: nowrap; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 420px) {
+      nav { padding: 0.8rem 0.75rem; }
+      .hero { padding-top: 6rem; }
+      .nav-brand { gap: 0.5rem; font-size: 0.95rem; }
+      .nav-right { gap: 0.4rem; }
+      .nav-right .btn-store { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
+      .lang-btn { padding: 0.4rem 0.5rem; }
+    }
+    @media (max-width: 360px) {
+      nav { padding: 0.8rem 0.5rem; }
+      .nav-right .btn-store svg { display: none; }
+      .nav-right .btn-store { padding: 0.5rem 0.55rem; font-size: 0.75rem; }
+      .section-title { hyphens: auto; overflow-wrap: break-word; }
+    }
+    .shot { display: block; width: 100%; height: auto; }
+    .section-desc a, .card p a { color: var(--cyan); }
+    .platform { display: flex; flex-direction: column; align-items: flex-start; }
+    .platform .cta-buttons, .platform .actions { display: flex; flex-wrap: wrap; justify-content: flex-start; margin-top: 1.25rem; gap: 0.6rem; }
+    .platform-art { border-radius: var(--radius); margin-bottom: 1.25rem; }
+    .guide-more { margin-top: 2rem; }
+    .guide-more .btn { white-space: normal; text-align: center; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 1rem; margin-top: 3rem; }
   </style>
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "FocusFlow는 무료인가요?", "acceptedAnswer": {"@type": "Answer", "text": "예 — Microsoft Store에서 완전히 무료입니다. 구독, 앱 내 구매, 계정 등록이 필요하지 않습니다."}}, {"@type": "Question", "name": "FocusFlow는 Windows 11에서 작동하나요?", "acceptedAnswer": {"@type": "Answer", "text": "예. FocusFlow는 Windows 10 및 Windows 11과 완전히 호환됩니다."}}, {"@type": "Question", "name": "포커스 런처란 무엇인가요?", "acceptedAnswer": {"@type": "Answer", "text": "포커스 런처는 FocusFlow의 키오스크 모드입니다. 선택한 앱만으로 Windows 데스크탑을 잠그고 작업 표시줄을 숨기며 다른 모든 프로세스를 차단합니다."}}, {"@type": "Question", "name": "FocusFlow는 어떻게 앱을 차단하나요?", "acceptedAnswer": {"@type": "Answer", "text": "FocusFlow는 Win32 API를 사용해 차단된 프로세스를 실시간으로 종료합니다. 소프트 타이머가 없고 우회할 방법도 없습니다."}}, {"@type": "Question", "name": "문제가 생기면 작업 표시줄을 복구할 수 있나요?", "acceptedAnswer": {"@type": "Answer", "text": "예. FocusFlow에는 세 가지 독립적인 복구 레이어가 있어 작업 표시줄이 항상 복원됩니다."}}, {"@type": "Question", "name": "FocusFlow가 웹사이트를 차단하나요?", "acceptedAnswer": {"@type": "Answer", "text": "예. Windows hosts 파일 수준에서 차단하므로 확장 프로그램 없이 모든 브라우저에서 동시에 작동합니다."}}]}</script>
 </head>
 <body>
   <nav>
     <a href="https://focusflowpc.pages.dev/" class="nav-brand">
-      <img src="https://focusflowpc.pages.dev/assets/focusflow-icon.png" alt="FocusFlow" class="nav-logo" />
+      <img src="../assets/focusflow-mark.png" alt="FocusFlow" class="nav-logo" />
       FocusFlow
     </a>
     <div class="nav-links">
-      <a href="#launcher">집중 런처</a>
-      <a href="#blocking">차단 기능</a>
-      <a href="#features">기능 목록</a>
       <a href="/ko/features/">기능</a>
+      <a href="#how-to-use">사용 방법</a>
+      <a href="#everywhere">Android·브라우저</a>
       <a href="/ko/blog/">블로그</a>
-      <a href="https://github.com/TITANICBHAI/FocusFlow-PC" target="_blank" rel="noopener">GitHub</a>
     </div>
     <div class="nav-right">
       <div class="lang-switcher" id="langSwitcher">
@@ -279,6 +305,75 @@
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg></div><h3>작업 관리</h3><p>우선순위, 마감일, 반복 규칙(매일/평일/매주/매월), Windows 알람 알림이 포함된 완전한 작업 CRUD.</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div><h3>일일 메모</h3><p>세션 데이터와 연결된 개인 일기. 세션 전에 하루를 계획하고 세션 후에 검토 — 모두 로컬 저장, 동기화 없음.</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><h3>100% 프라이버시</h3><p>계정 없음. 인터넷 불필요. 분석 없음. 자동 롤링 백업이 있는 로컬 SQLite 데이터베이스에 모든 데이터 저장. 앱 제거, 폴더 삭제 — 완전히 사라짐.</p></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="how-to-use">
+    <div class="section-label">사용 방법</div>
+    <h2 class="section-title">네 단계로 시작하기</h2>
+    <p class="section-desc">웹사이트 차단, 네트워크 규칙, 뉴클리어 모드를 사용하려면 FocusFlow를 관리자 권한으로 실행해야 합니다.</p>
+    <div class="grid-4">
+      <div class="card">
+        <h3>1. 차단할 대상 고르기</h3>
+        <p><b>앱 차단</b>을 열고 <b>항상 차단</b> 탭에 앱을 추가합니다.</p>
+        <p><a href="../how-to-use/#apps" hreflang="en">첫 앱 차단하기</a></p>
+      </div>
+      <div class="card">
+        <h3>2. 세션 시작하기</h3>
+        <p><b>집중</b>을 열고 시간을 정한 뒤 시작합니다. 세션 동안 차단 목록이 적용됩니다.</p>
+        <p><a href="../how-to-use/#sessions" hreflang="en">세션 설정</a></p>
+      </div>
+      <div class="card">
+        <h3>3. 쉽게 그만두지 못하게 하기</h3>
+        <p><b>집중 런처</b>로 선택한 앱만 허용하거나, <b>단독 차단</b>으로 시간제 차단을 설정합니다.</p>
+        <p><a href="../how-to-use/#launcher" hreflang="en">집중 런처 사용 순서</a></p>
+      </div>
+      <div class="card">
+        <h3>4. 결과 확인하기</h3>
+        <p><b>활성 차단</b>에서 지금 적용 중인 항목을, <b>통계</b>에서 오늘, 이번 주, 전체 기록을 봅니다.</p>
+        <p><a href="../how-to-use/#progress" hreflang="en">진행 상황 확인</a></p>
+      </div>
+    </div>
+    <p class="guide-more"><a class="btn btn-primary" href="../how-to-use/" hreflang="en">모든 기능의 전체 안내서 (영어)</a></p>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="everywhere">
+    <h2 class="section-title">브라우저와 휴대폰까지</h2>
+    <p class="section-desc">Windows용 FocusFlow가 기본 앱입니다. 아래 두 가지는 같은 개발자의 별도 무료 프로젝트이며 각각 따로 설정합니다.</p>
+    <div class="grid-2">
+      <div class="card platform card-featured">
+        <img class="shot platform-art" src="../assets/shots/focusgate.webp" alt="차단 화면과 집중 타이머를 보여 주는 FocusGate 홍보 이미지" width="1400" height="560" loading="lazy" />
+        <h3>브라우저 확장 프로그램 FocusGate</h3>
+        <p>Windows 앱은 페이지 주소를 볼 수 없으므로, 브라우저 안에서 웹사이트를 차단합니다.</p>
+        <ul class="feature-list">
+          <li>사이트와 키워드 차단, 일정 지원</li>
+          <li>사이트별 하루 이용 시간 또는 열람 횟수 제한</li>
+          <li>집중 타이머, 계정 불필요, MIT 라이선스</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk" target="_blank" rel="noopener">Edge에 추가</a>
+          <a class="btn btn-ghost" href="https://addons.mozilla.org/en-US/firefox/addon/focusgate-web/" target="_blank" rel="noopener">Firefox에 추가</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev/install.html#chrome" target="_blank" rel="noopener">Chrome (수동 설치)</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">웹사이트</a>
+        </div>
+      </div>
+      <div class="card platform">
+        <h3>Android용 FocusFlow</h3>
+        <p>휴대폰용 앱 차단기입니다. Android 10 이상, 루팅 불필요.</p>
+        <ul class="feature-list">
+          <li>Android 접근성, 로컬 VPN, 기기 관리자 기능으로 앱 차단</li>
+          <li>YouTube Shorts와 Instagram Reels만 닫고 앱의 나머지는 그대로 사용 가능</li>
+          <li>예약 차단 시간대와 하루 사용 한도</li>
+          <li>무료 오픈 소스 (AGPL-3.0)</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Android 앱 받기</a>
+        </div>
+      </div>
     </div>
   </section>
 

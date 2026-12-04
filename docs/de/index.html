@@ -119,22 +119,48 @@
     .faq-item { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:1.25rem 1.5rem; }
     .faq-q { font-weight:700; color:var(--text); margin-bottom:0.5rem; font-size:0.97rem; }
     .faq-a { color:var(--muted); font-size:0.875rem; line-height:1.7; }
+
+    /* no stretched first screen: text starts just under the menu */
+    .hero { min-height: auto; padding-top: 7rem; }
+    .lang-btn { white-space: nowrap; }
+    .nav-links a { white-space: nowrap; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 420px) {
+      nav { padding: 0.8rem 0.75rem; }
+      .hero { padding-top: 6rem; }
+      .nav-brand { gap: 0.5rem; font-size: 0.95rem; }
+      .nav-right { gap: 0.4rem; }
+      .nav-right .btn-store { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
+      .lang-btn { padding: 0.4rem 0.5rem; }
+    }
+    @media (max-width: 360px) {
+      nav { padding: 0.8rem 0.5rem; }
+      .nav-right .btn-store svg { display: none; }
+      .nav-right .btn-store { padding: 0.5rem 0.55rem; font-size: 0.75rem; }
+      .section-title { hyphens: auto; overflow-wrap: break-word; }
+    }
+    .shot { display: block; width: 100%; height: auto; }
+    .section-desc a, .card p a { color: var(--cyan); }
+    .platform { display: flex; flex-direction: column; align-items: flex-start; }
+    .platform .cta-buttons, .platform .actions { display: flex; flex-wrap: wrap; justify-content: flex-start; margin-top: 1.25rem; gap: 0.6rem; }
+    .platform-art { border-radius: var(--radius); margin-bottom: 1.25rem; }
+    .guide-more { margin-top: 2rem; }
+    .guide-more .btn { white-space: normal; text-align: center; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 1rem; margin-top: 3rem; }
   </style>
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Ist FocusFlow kostenlos?", "acceptedAnswer": {"@type": "Answer", "text": "Ja — vollständig kostenlos im Microsoft Store. Keine Abonnements, keine In-App-Käufe, kein Konto erforderlich."}}, {"@type": "Question", "name": "Funktioniert FocusFlow unter Windows 11?", "acceptedAnswer": {"@type": "Answer", "text": "Ja. FocusFlow ist vollständig kompatibel mit Windows 10 und Windows 11."}}, {"@type": "Question", "name": "Was ist der Fokus-Launcher?", "acceptedAnswer": {"@type": "Answer", "text": "Der Fokus-Launcher ist FocusFlows Kiosk-Modus. Er sperrt den gesamten Windows-Desktop auf die gewählten Apps, versteckt die Taskleiste und blockiert alle anderen Prozesse bis Sitzungsende."}}, {"@type": "Question", "name": "Wie blockiert FocusFlow Apps?", "acceptedAnswer": {"@type": "Answer", "text": "FocusFlow verwendet Win32-APIs, um blockierte Prozesse in Echtzeit zu beenden. Es gibt keinen weichen Timer und keinen Ausweg."}}, {"@type": "Question", "name": "Bekomme ich meine Taskleiste zurück, wenn etwas schiefgeht?", "acceptedAnswer": {"@type": "Answer", "text": "Ja. FocusFlow hat drei unabhängige Wiederherstellungsebenen — Ihre Taskleiste wird immer wiederhergestellt."}}, {"@type": "Question", "name": "Blockiert FocusFlow Websites?", "acceptedAnswer": {"@type": "Answer", "text": "Ja. FocusFlow blockiert Websites auf Hosts-Datei-Ebene — funktioniert in jedem Browser ohne Erweiterung."}}]}</script>
 </head>
 <body>
   <nav>
     <a href="https://focusflowpc.pages.dev/" class="nav-brand">
-      <img src="https://focusflowpc.pages.dev/assets/focusflow-icon.png" alt="FocusFlow" class="nav-logo" />
+      <img src="../assets/focusflow-mark.png" alt="FocusFlow" class="nav-logo" />
       FocusFlow
     </a>
     <div class="nav-links">
-      <a href="#launcher">Fokus-Launcher</a>
-      <a href="#blocking">Blockierung</a>
-      <a href="#features">Funktionen</a>
       <a href="/de/features/">Features</a>
+      <a href="#how-to-use">Anleitung</a>
+      <a href="#everywhere">Android &amp; Browser</a>
       <a href="/de/blog/">Blog</a>
-      <a href="https://github.com/TITANICBHAI/FocusFlow-PC" target="_blank" rel="noopener">GitHub</a>
     </div>
     <div class="nav-right">
       <div class="lang-switcher" id="langSwitcher">
@@ -279,6 +305,75 @@
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg></div><h3>Aufgabenverwaltung</h3><p>Vollständiges Aufgaben-CRUD mit Prioritäten, Fälligkeitsdaten, wiederkehrenden Regeln und Windows-Alarmbenachrichtigungen.</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div><h3>Tagesnotizen</h3><p>Ein privates Tagesjournal, das mit Ihren Sitzungsdaten verknüpft ist. Planen Sie Ihren Tag vor einer Sitzung und überprüfen Sie ihn danach — alles lokal gespeichert.</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><h3>100% Privat</h3><p>Kein Konto. Kein Internet erforderlich. Keine Analysen. Alle Daten in einer lokalen SQLite-Datenbank mit automatischen rollierenden Backups. App deinstallieren, Ordner löschen — vollständig verschwunden.</p></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="how-to-use">
+    <div class="section-label">Anleitung</div>
+    <h2 class="section-title">In vier Schritten startklar</h2>
+    <p class="section-desc">Website-Sperren, Netzwerkregeln und der Nuklear-Modus setzen voraus, dass FocusFlow als Administrator läuft.</p>
+    <div class="grid-4">
+      <div class="card">
+        <h3>1. Wähle, was gesperrt wird</h3>
+        <p>Öffne <b>Apps blockieren</b> und füge deine Apps im Tab <b>Immer Sperren</b> hinzu.</p>
+        <p><a href="../how-to-use/#apps" hreflang="en">Die ersten Apps sperren</a></p>
+      </div>
+      <div class="card">
+        <h3>2. Starte eine Sitzung</h3>
+        <p>Öffne <b>Fokus</b>, stelle die Dauer ein und starte. Deine Sperrliste gilt, solange die Sitzung läuft.</p>
+        <p><a href="../how-to-use/#sessions" hreflang="en">Optionen für Sitzungen</a></p>
+      </div>
+      <div class="card">
+        <h3>3. Erschwere das Aufgeben</h3>
+        <p>Nutze <b>Fokus-Starter</b>, um nur gewählte Apps zuzulassen, oder <b>Eigenständige Blockierung</b> für eine Sperre auf Zeit.</p>
+        <p><a href="../how-to-use/#launcher" hreflang="en">Schritte zum Fokus-Starter</a></p>
+      </div>
+      <div class="card">
+        <h3>4. Sieh nach, wie es lief</h3>
+        <p><b>Aktive Sperren</b> zeigt, was gerade gilt. <b>Statistiken</b> zeigt heute, die Woche und insgesamt.</p>
+        <p><a href="../how-to-use/#progress" hreflang="en">Fortschritt prüfen</a></p>
+      </div>
+    </div>
+    <p class="guide-more"><a class="btn btn-primary" href="../how-to-use/" hreflang="en">Ausführliche Anleitung zu allen Funktionen (auf Englisch)</a></p>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="everywhere">
+    <h2 class="section-title">Auch für Browser und Handy</h2>
+    <p class="section-desc">FocusFlow für Windows ist die Haupt-App. Diese beiden sind eigenständige, kostenlose Projekte desselben Entwicklers und werden jeweils separat eingerichtet.</p>
+    <div class="grid-2">
+      <div class="card platform card-featured">
+        <img class="shot platform-art" src="../assets/shots/focusgate.webp" alt="Werbebild von FocusGate mit Sperrseite und Fokus-Timer" width="1400" height="560" loading="lazy" />
+        <h3>FocusGate, die Browser-Erweiterung</h3>
+        <p>Sperrt Websites direkt im Browser, wo eine Windows-App die Seitenadresse nicht sehen kann.</p>
+        <ul class="feature-list">
+          <li>Websites und Schlüsselwörter, mit Zeitplänen</li>
+          <li>Tägliche Zeit- oder Aufruflimits pro Website</li>
+          <li>Fokus-Timer, ohne Konto, MIT-Lizenz</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk" target="_blank" rel="noopener">Zu Edge hinzufügen</a>
+          <a class="btn btn-ghost" href="https://addons.mozilla.org/en-US/firefox/addon/focusgate-web/" target="_blank" rel="noopener">Zu Firefox hinzufügen</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev/install.html#chrome" target="_blank" rel="noopener">Chrome (manuelle Installation)</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">Website</a>
+        </div>
+      </div>
+      <div class="card platform">
+        <h3>FocusFlow für Android</h3>
+        <p>Ein App-Blocker für dein Handy, ab Android 10, ohne Root.</p>
+        <ul class="feature-list">
+          <li>Sperrt Apps über die Android-Bedienungshilfen, ein lokales VPN und die Geräteverwaltung</li>
+          <li>Kann YouTube Shorts und Instagram Reels schließen, während der Rest der App nutzbar bleibt</li>
+          <li>Geplante Sperrzeiten und Tageskontingente</li>
+          <li>Kostenlos und quelloffen (AGPL-3.0)</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Android-App holen</a>
+        </div>
+      </div>
     </div>
   </section>
 

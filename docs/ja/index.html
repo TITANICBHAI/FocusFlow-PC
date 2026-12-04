@@ -119,22 +119,48 @@
     .faq-item { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:1.25rem 1.5rem; }
     .faq-q { font-weight:700; color:var(--text); margin-bottom:0.5rem; font-size:0.97rem; }
     .faq-a { color:var(--muted); font-size:0.875rem; line-height:1.7; }
+
+    /* no stretched first screen: text starts just under the menu */
+    .hero { min-height: auto; padding-top: 7rem; }
+    .lang-btn { white-space: nowrap; }
+    .nav-links a { white-space: nowrap; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 420px) {
+      nav { padding: 0.8rem 0.75rem; }
+      .hero { padding-top: 6rem; }
+      .nav-brand { gap: 0.5rem; font-size: 0.95rem; }
+      .nav-right { gap: 0.4rem; }
+      .nav-right .btn-store { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
+      .lang-btn { padding: 0.4rem 0.5rem; }
+    }
+    @media (max-width: 360px) {
+      nav { padding: 0.8rem 0.5rem; }
+      .nav-right .btn-store svg { display: none; }
+      .nav-right .btn-store { padding: 0.5rem 0.55rem; font-size: 0.75rem; }
+      .section-title { hyphens: auto; overflow-wrap: break-word; }
+    }
+    .shot { display: block; width: 100%; height: auto; }
+    .section-desc a, .card p a { color: var(--cyan); }
+    .platform { display: flex; flex-direction: column; align-items: flex-start; }
+    .platform .cta-buttons, .platform .actions { display: flex; flex-wrap: wrap; justify-content: flex-start; margin-top: 1.25rem; gap: 0.6rem; }
+    .platform-art { border-radius: var(--radius); margin-bottom: 1.25rem; }
+    .guide-more { margin-top: 2rem; }
+    .guide-more .btn { white-space: normal; text-align: center; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 1rem; margin-top: 3rem; }
   </style>
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "FocusFlowは無料ですか？", "acceptedAnswer": {"@type": "Answer", "text": "はい — Microsoft Storeで完全無料です。サブスクリプション、アプリ内購入、アカウント登録は一切不要です。"}}, {"@type": "Question", "name": "FocusFlowはWindows 11で動作しますか？", "acceptedAnswer": {"@type": "Answer", "text": "はい。FocusFlowはWindows 10とWindows 11に完全対応しています。"}}, {"@type": "Question", "name": "フォーカスランチャーとは何ですか？", "acceptedAnswer": {"@type": "Answer", "text": "フォーカスランチャーはFocusFlowのキオスクモードです。選択したアプリのみにWindowsデスクトップをロックし、タスクバーを非表示にして他のすべてのプロセスをブロックします。"}}, {"@type": "Question", "name": "FocusFlowはどのようにアプリをブロックしますか？", "acceptedAnswer": {"@type": "Answer", "text": "FocusFlowはWin32 APIを使用してプロセスをリアルタイムで終了します。ソフトタイマーはなく、回避する方法もありません。"}}, {"@type": "Question", "name": "問題が発生した場合、タスクバーを元に戻せますか？", "acceptedAnswer": {"@type": "Answer", "text": "はい。FocusFlowには3つの独立した回復レイヤーがあり、タスクバーは常に復元されます。"}}, {"@type": "Question", "name": "FocusFlowはウェブサイトをブロックしますか？", "acceptedAnswer": {"@type": "Answer", "text": "はい。Windows hostsファイルレベルでブロックするため、拡張機能なしですべてのブラウザで機能します。"}}]}</script>
 </head>
 <body>
   <nav>
     <a href="https://focusflowpc.pages.dev/" class="nav-brand">
-      <img src="https://focusflowpc.pages.dev/assets/focusflow-icon.png" alt="FocusFlow" class="nav-logo" />
+      <img src="../assets/focusflow-mark.png" alt="FocusFlow" class="nav-logo" />
       FocusFlow
     </a>
     <div class="nav-links">
-      <a href="#launcher">フォーカスランチャー</a>
-      <a href="#blocking">ブロック機能</a>
-      <a href="#features">機能一覧</a>
       <a href="/ja/features/">機能</a>
+      <a href="#how-to-use">使い方</a>
+      <a href="#everywhere">Android・ブラウザ</a>
       <a href="/ja/blog/">ブログ</a>
-      <a href="https://github.com/TITANICBHAI/FocusFlow-PC" target="_blank" rel="noopener">GitHub</a>
     </div>
     <div class="nav-right">
       <div class="lang-switcher" id="langSwitcher">
@@ -279,6 +305,75 @@
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/></svg></div><h3>タスク管理</h3><p>優先度、期日、繰り返しルール（毎日/平日/毎週/毎月）、Windows アラーム通知付きの完全なタスクCRUD。</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div><h3>デイリーノート</h3><p>セッションデータと連動したプライベート日記。セッション前に一日を計画し、セッション後に振り返る — すべてローカルに保存、同期なし。</p></div>
       <div class="card"><div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><h3>100%プライベート</h3><p>アカウント不要。インターネット不要。分析なし。自動ローリングバックアップ付きローカルSQLiteデータベース。アプリを削除してフォルダを消去すれば完全になくなります。</p></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="how-to-use">
+    <div class="section-label">使い方</div>
+    <h2 class="section-title">4ステップで始める</h2>
+    <p class="section-desc">ウェブサイトのブロック、ネットワークルール、ニュークリアモードを使うには、FocusFlowを管理者として実行する必要があります。</p>
+    <div class="grid-4">
+      <div class="card">
+        <h3>1. ブロックするものを選ぶ</h3>
+        <p><b>アプリブロック</b>を開き、<b>常時ブロック</b>タブにアプリを追加します。</p>
+        <p><a href="../how-to-use/#apps" hreflang="en">最初のアプリをブロックする</a></p>
+      </div>
+      <div class="card">
+        <h3>2. セッションを始める</h3>
+        <p><b>フォーカス</b>を開き、長さを決めて開始します。実行中はブロックリストが適用されます。</p>
+        <p><a href="../how-to-use/#sessions" hreflang="en">セッションの設定</a></p>
+      </div>
+      <div class="card">
+        <h3>3. やめにくくする</h3>
+        <p><b>フォーカスランチャー</b>で選んだアプリだけを許可するか、<b>スタンドアロンブロック</b>で時間指定のブロックをします。</p>
+        <p><a href="../how-to-use/#launcher" hreflang="en">フォーカスランチャーの手順</a></p>
+      </div>
+      <div class="card">
+        <h3>4. 振り返る</h3>
+        <p><b>アクティブブロック</b>で現在の適用内容を、<b>統計</b>で今日・今週・全期間を確認できます。</p>
+        <p><a href="../how-to-use/#progress" hreflang="en">進み具合を確認する</a></p>
+      </div>
+    </div>
+    <p class="guide-more"><a class="btn btn-primary" href="../how-to-use/" hreflang="en">全機能の詳しいガイド（英語）</a></p>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="everywhere">
+    <h2 class="section-title">ブラウザとスマホもカバー</h2>
+    <p class="section-desc">メインはWindows版のFocusFlowです。以下の2つは同じ開発者による別々の無料プロジェクトで、それぞれ個別に設定します。</p>
+    <div class="grid-2">
+      <div class="card platform card-featured">
+        <img class="shot platform-art" src="../assets/shots/focusgate.webp" alt="ブロック画面とフォーカスタイマーを示すFocusGateの宣伝画像" width="1400" height="560" loading="lazy" />
+        <h3>ブラウザ拡張機能 FocusGate</h3>
+        <p>Windowsアプリからはページのアドレスが見えないため、ブラウザ内でウェブサイトをブロックします。</p>
+        <ul class="feature-list">
+          <li>サイトとキーワードのブロック、スケジュール対応</li>
+          <li>サイトごとの1日の時間・表示回数の上限</li>
+          <li>フォーカスタイマー、アカウント不要、MITライセンス</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk" target="_blank" rel="noopener">Edgeに追加</a>
+          <a class="btn btn-ghost" href="https://addons.mozilla.org/en-US/firefox/addon/focusgate-web/" target="_blank" rel="noopener">Firefoxに追加</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev/install.html#chrome" target="_blank" rel="noopener">Chrome（手動インストール）</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">ウェブサイト</a>
+        </div>
+      </div>
+      <div class="card platform">
+        <h3>Android版 FocusFlow</h3>
+        <p>スマホ向けのアプリブロッカーです。Android 10以降対応、root化は不要です。</p>
+        <ul class="feature-list">
+          <li>Androidのユーザー補助、ローカルVPN、端末管理機能でアプリをブロック</li>
+          <li>YouTube ShortsやInstagram Reelsだけを閉じ、アプリの他の部分は使えるようにできます</li>
+          <li>時間帯を指定したブロックと1日の利用枠</li>
+          <li>無料・オープンソース（AGPL-3.0）</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Androidアプリを入手</a>
+        </div>
+      </div>
     </div>
   </section>
 

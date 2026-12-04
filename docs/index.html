@@ -249,8 +249,15 @@
     /* no stretched first screen: text starts just under the menu */
     .hero { min-height: auto; padding-top: 7rem; }
     .lang-btn { white-space: nowrap; }
-    @media (max-width: 900px) { .nav-links { display: none; } }
+    .nav-links a { white-space: nowrap; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
 
+    @media (max-width: 360px) {
+      nav { padding: 0.8rem 0.5rem; }
+      .nav-right .btn-store svg { display: none; }
+      .nav-right .btn-store { padding: 0.5rem 0.55rem; font-size: 0.75rem; }
+      .section-title { hyphens: auto; overflow-wrap: break-word; }
+    }
     .shot { display: block; width: 100%; height: auto; }
     .section-desc a, .card p a { color: var(--cyan); }
     .platform { display: flex; flex-direction: column; align-items: flex-start; }
@@ -270,7 +277,7 @@
 <body>
   <nav>
     <a href="https://focusflowpc.pages.dev/" class="nav-brand">
-      <img src="https://focusflowpc.pages.dev/assets/focusflow-icon.png" alt="FocusFlow" class="nav-logo" />
+      <img src="assets/focusflow-mark.png" alt="FocusFlow" class="nav-logo" />
       FocusFlow
     </a>
     <div class="nav-links">

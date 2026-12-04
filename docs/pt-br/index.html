@@ -119,14 +119,45 @@
     footer{border-top:1px solid var(--border);padding:2rem;text-align:center;color:var(--muted2);font-size:.85rem}
     .footer-links{display:flex;justify-content:center;flex-wrap:wrap;gap:1.2rem;margin-bottom:.8rem}
     @media(max-width:760px){nav{padding:.8rem 1rem}.nav-links{display:none}.hero{min-height:80vh;padding-top:7rem}.section{padding:3.5rem 1.2rem}.nav-right .btn{display:none}}
+
+    /* no stretched first screen: text starts just under the menu */
+    .hero { min-height: auto; padding-top: 7rem; }
+    .lang-btn { white-space: nowrap; }
+    .nav-links a { white-space: nowrap; }
+    @media (max-width: 960px) { .nav-links { display: none; } }
+    @media (max-width: 420px) {
+      nav { padding: 0.8rem 0.75rem; }
+      .hero { padding-top: 6rem; }
+      .nav-brand { gap: 0.5rem; font-size: 0.95rem; }
+      .nav-right { gap: 0.4rem; }
+      .nav-right .btn-store { padding: 0.5rem 0.65rem; font-size: 0.8rem; }
+      .lang-btn { padding: 0.4rem 0.5rem; }
+    }
+    @media (max-width: 360px) {
+      nav { padding: 0.8rem 0.5rem; }
+      .nav-right .btn-store svg { display: none; }
+      .nav-right .btn-store { padding: 0.5rem 0.55rem; font-size: 0.75rem; }
+    }
+    .shot { display: block; width: 100%; height: auto; }
+    .section-desc a, .card p a { color: var(--cyan); }
+    .platform { display: flex; flex-direction: column; align-items: flex-start; }
+    .platform .cta-buttons, .platform .actions { display: flex; flex-wrap: wrap; justify-content: flex-start; margin-top: 1.25rem; gap: 0.6rem; }
+    .platform-art { border-radius: var(--radius); margin-bottom: 1.25rem; }
+    .guide-more { margin-top: 2rem; }
+    .guide-more .btn { white-space: normal; text-align: center; }
+    h2 { overflow-wrap: break-word; }
+    .platform .feature-list { list-style: none; margin-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem; color: var(--muted); font-size: 0.92rem; }
+    .platform .feature-list li::before { content: '✓ '; color: var(--purple-light); font-weight: 700; }
   </style>
 </head>
 <body>
   <nav>
-    <a class="brand" href="/pt-br/"><img src="https://focusflowpc.pages.dev/assets/focusflow-icon.png" alt="" />FocusFlow</a>
+    <a class="brand" href="/pt-br/"><img src="../assets/focusflow-mark.png" alt="" />FocusFlow</a>
     <div class="nav-links">
-      <a href="#launcher">Focus Launcher</a><a href="#bloqueio">Bloqueio</a><a href="#recursos">Produtividade</a><a href="#tecnologia">Tecnologia</a>
-      <a href="/pt-br/features/">Recursos</a><a href="/pt-br/blog/">Blog</a>
+      <a href="/pt-br/features/">Recursos</a>
+      <a href="#how-to-use">Como usar</a>
+      <a href="#everywhere">Android e navegador</a>
+      <a href="/pt-br/blog/">Blog</a>
     </div>
     <div class="nav-right">
       <div class="lang-switcher" id="langSwitcher">
@@ -206,6 +237,71 @@
       <p class="section-desc">Desenvolvido com Kotlin e Compose Desktop. O instalador para Windows inclui o ambiente necessário, sem exigir uma instalação separada da JVM.</p>
       <div class="grid"><div class="card"><p>Kotlin 1.9 · Compose Multiplatform · Material 3 · JNA · APIs Win32 · SQLite · Gradle · jpackage</p></div></div>
     </section>
+
+  <section class="section" id="how-to-use">
+    <div class="section-label">Como usar</div>
+    <h2>Pronto em quatro passos</h2>
+    <p class="section-desc">O bloqueio de sites, as regras de rede e o Modo Nuclear exigem executar o FocusFlow como administrador.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>1. Escolha o que bloquear</h3>
+        <p>Abra <b>Bloquear Apps</b> e adicione seus apps na aba <b>Bloquear sempre</b>.</p>
+        <p><a href="../how-to-use/#apps" hreflang="en">Bloquear seus primeiros apps</a></p>
+      </div>
+      <div class="card">
+        <h3>2. Comece uma sessão</h3>
+        <p>Abra <b>Foco</b>, defina a duração e inicie. Sua lista de bloqueio vale enquanto a sessão durar.</p>
+        <p><a href="../how-to-use/#sessions" hreflang="en">Opções da sessão</a></p>
+      </div>
+      <div class="card">
+        <h3>3. Torne mais difícil desistir</h3>
+        <p>Use o <b>Focus Launcher</b> para liberar só os apps escolhidos, ou o <b>Bloqueio Individual</b> para um bloqueio com tempo.</p>
+        <p><a href="../how-to-use/#launcher" hreflang="en">Passos do Focus Launcher</a></p>
+      </div>
+      <div class="card">
+        <h3>4. Veja como foi</h3>
+        <p><b>Bloqueios Ativos</b> mostra o que está valendo agora. <b>Estatísticas</b> mostra hoje, a semana e o total.</p>
+        <p><a href="../how-to-use/#progress" hreflang="en">Acompanhar o progresso</a></p>
+      </div>
+    </div>
+    <p class="guide-more"><a class="btn btn-primary" href="../how-to-use/" hreflang="en">Guia completo de todos os recursos (em inglês)</a></p>
+  </section>
+
+  <section class="section" id="everywhere">
+    <h2>Cubra também o navegador e o celular</h2>
+    <p class="section-desc">O FocusFlow para Windows é o aplicativo principal. Estes dois são projetos gratuitos e separados do mesmo criador, cada um configurado por conta própria.</p>
+    <div class="grid">
+      <div class="card platform card-featured">
+        <img class="shot platform-art" src="../assets/shots/focusgate.webp" alt="Imagem de divulgação do FocusGate com a página de bloqueio e o cronômetro" width="1400" height="560" loading="lazy" />
+        <h3>FocusGate, a extensão de navegador</h3>
+        <p>Bloqueia sites dentro do navegador, onde um aplicativo do Windows não consegue ver o endereço da página.</p>
+        <ul class="feature-list">
+          <li>Sites e palavras-chave, com horários</li>
+          <li>Limites diários de tempo ou de aberturas por site</li>
+          <li>Cronômetro de foco, sem conta, licença MIT</li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk" target="_blank" rel="noopener">Adicionar ao Edge</a>
+          <a class="btn btn-ghost" href="https://addons.mozilla.org/en-US/firefox/addon/focusgate-web/" target="_blank" rel="noopener">Adicionar ao Firefox</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev/install.html#chrome" target="_blank" rel="noopener">Chrome (instalação manual)</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">Site</a>
+        </div>
+      </div>
+      <div class="card platform">
+        <h3>FocusFlow para Android</h3>
+        <p>Um bloqueador de aplicativos para o celular, para Android 10 ou superior, sem root.</p>
+        <ul class="feature-list">
+          <li>Bloqueia apps usando a acessibilidade do Android, uma VPN local e o administrador do dispositivo</li>
+          <li>Pode fechar o YouTube Shorts e o Instagram Reels e deixar o resto do app utilizável</li>
+          <li>Janelas de bloqueio programadas e limites diários</li>
+          <li>Grátis e de código aberto (AGPL-3.0)</li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Baixar o app para Android</a>
+        </div>
+      </div>
+    </div>
+  </section>
 
     <section class="section">
       <div class="cta">
