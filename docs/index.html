@@ -35,14 +35,14 @@
   <meta property="og:description" content="Block distracting apps, lock your desktop with Focus Launcher, and enforce deep work sessions. Real Win32 enforcement — no soft timers, no workarounds. Free on the Microsoft Store." />
   <meta property="og:url" content="https://focusflowpc.pages.dev/" />
   <meta property="og:site_name" content="FocusFlow by TBTechs" />
-  <meta property="og:image" content="https://focusflowpc.pages.dev/assets/focusflow-app-icon.jpeg" />
-  <meta property="og:image:width" content="1024" />
-  <meta property="og:image:height" content="1024" />
+  <meta property="og:image" content="https://focusflowpc.pages.dev/assets/readme/social-preview-v2.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
 
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="FocusFlow — Deep Focus App Blocker for Windows" />
   <meta name="twitter:description" content="Real app blocking for Windows. Kills processes, locks the desktop, blocks websites. No soft timers." />
-  <meta name="twitter:image" content="https://focusflowpc.pages.dev/assets/focusflow-app-icon.jpeg" />
+  <meta name="twitter:image" content="https://focusflowpc.pages.dev/assets/readme/social-preview-v2.png" />
 
   <link rel="icon" href="https://focusflowpc.pages.dev/assets/focusflow-icon.png" type="image/png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -61,7 +61,7 @@
     "author": { "@type": "Organization", "name": "TBTechs", "url": "https://titanicbhai.github.io" },
     "url": "https://focusflowpc.pages.dev/",
     "downloadUrl": "https://github.com/TITANICBHAI/FocusFlow-PC/releases",
-    "softwareVersion": "2.0.5",
+    "softwareVersion": "2.0.7",
     "inLanguage": ["en","es","fr","de","ja","zh","ko","pt-BR"]
   }
   </script>
@@ -117,6 +117,14 @@
       "acceptedAnswer": {
         "@type": "Answer",
         "text": "FocusFlow can block domains through the Windows hosts file without a browser extension. Administrator access is required; VPNs, Secure DNS, cached DNS, and existing connections can affect blocking."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is there a phone or browser version?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. FocusFlow for Android and the FocusGate browser extension (Edge, Firefox and Chrome) are separate free apps, each set up on its own."
       }
     }
   ]
@@ -245,6 +253,16 @@
     .faq-item { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:1.25rem 1.5rem; }
     .faq-q { font-weight:700; color:var(--text); margin-bottom:0.5rem; font-size:0.97rem; }
     .faq-a { color:var(--muted); font-size:0.875rem; line-height:1.7; }
+
+    .shot { display: block; width: 100%; height: auto; }
+    .hero > a { display: block; width: 100%; max-width: 1100px; margin: 3rem auto 0; }
+    .section .shot { margin-top: 2.5rem; }
+    .hero-links { margin-top: 1.25rem; font-size: 0.9rem; color: var(--muted); }
+    .hero-links a, .section-desc a, .card p a { color: var(--cyan); }
+    .platform { display: flex; flex-direction: column; align-items: flex-start; }
+    .platform .cta-buttons { justify-content: flex-start; margin-top: 1.25rem; gap: 0.6rem; }
+    .platform-art { border-radius: var(--radius); margin-bottom: 1.25rem; }
+    @media (max-width: 900px) { .nav-links { display: none; } }
   </style>
 </head>
 <body>
@@ -256,8 +274,8 @@
     <div class="nav-links">
       <a href="#launcher">Focus Launcher</a>
       <a href="#blocking">Blocking</a>
-      <a href="#features">Features</a>
-      <a href="#stack">Stack</a>
+      <a href="how-to-use/">How to use</a>
+      <a href="#everywhere">Android &amp; browser</a>
       <a href="/features/">Features</a>
       <a href="/blog/">Blog</a>
       <a href="https://github.com/TITANICBHAI/FocusFlow-PC" target="_blank" rel="noopener">GitHub</a>
@@ -290,16 +308,12 @@
         <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12s5.37 12 12 12 12-5.37 12-12S18.63 0 12 0zm0 22C6.48 22 2 17.52 2 12S6.48 2 12 2s10 4.48 10 10-4.48 10-10 10z"/></svg>
         Windows 10 / 11
       </div>
-      <div class="badge badge-cyan">Focus Launcher — NEW</div>
+      <div class="badge badge-cyan">Open source</div>
       <div class="badge badge-grey">Free on Microsoft Store</div>
-      <a href="https://focusflowapp.pages.dev" class="badge badge-android" target="_blank" rel="noopener">📱 Also on Android →</a>
+      <a href="#everywhere" class="badge badge-android">Also on Android and in your browser</a>
     </div>
-    <h1>
-      Real blocking.<br />
-      <span class="line-purple">Lock your desktop.</span><br />
-      <span class="line-cyan">Do deep work.</span>
-    </h1>
-    <p class="hero-sub">FocusFlow kills blocked processes via Win32, locks your Windows desktop into a distraction-free kiosk with Focus Launcher, and enforces focus sessions with a PIN gate. No soft timers. No workarounds. Real enforcement.</p>
+    <h1>Blocked means <span class="line-cyan">closed.</span></h1>
+    <p class="hero-sub">A free app blocker and focus timer for Windows 10 and 11. FocusFlow closes the apps you block, can narrow your desktop to only the ones you allow, and puts a PIN between you and the off switch.</p>
     <div class="hero-cta">
       <a href="https://apps.microsoft.com/detail/9NJN9FPRQ7T1?cid=website" class="btn btn-store" target="_blank" rel="noopener">
           <img src="https://get.microsoft.com/images/en-US%20dark.svg" alt="Get it from Microsoft" style="height:52px;" />
@@ -310,17 +324,19 @@
       </a>
       <a href="https://github.com/TITANICBHAI/FocusFlow-PC/releases" class="btn btn-ghost" target="_blank" rel="noopener">Download EXE</a>
     </div>
+    <p class="hero-links"><a href="how-to-use/">See how to use every feature</a></p>
+    <a href="assets/shots/dashboard.webp" title="Open full size"><img class="shot" src="assets/shots/dashboard.webp" alt="FocusFlow dashboard with the side menu, and the blocking tools enlarged" width="1600" height="660" fetchpriority="high" /></a>
   </section>
 
   <div class="divider"></div>
 
   <section class="section" id="launcher">
     <div class="section-label">Focus Launcher</div>
-    <h2 class="section-title">Lock your entire desktop.<br />No escape without your PIN.</h2>
-    <p class="section-desc">Focus Launcher is a CBT-inspired kiosk mode that replaces your Windows desktop with a distraction-free workspace the moment a session begins.</p>
+    <h2 class="section-title">Your desktop, minus the rest.<br />Ending early takes your PIN.</h2>
+    <p class="section-desc">Focus Launcher is a CBT-inspired kiosk mode. Tick the apps you need, save the list as a preset, and the rest of the desktop is closed off while the session runs.</p>
+    <a href="assets/shots/focus-launcher.webp" title="Open full size"><img class="shot" src="assets/shots/focus-launcher.webp" alt="Focus Launcher allowed-apps list, with the rule that only selected apps stay open enlarged" width="1440" height="760" loading="lazy" /></a>
     <div class="grid-2" style="margin-top: 3rem;">
       <div class="card card-featured">
-        <div class="card-tag">New Feature</div>
         <div class="card-icon icon-purple">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M3 9h18"/></svg>
         </div>
@@ -338,10 +354,10 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </div>
         <h3>PIN-Gated Breaks</h3>
-        <p>Every break requires your session PIN. Hard Lock mode skips breaks entirely. This CBT-based friction between impulse and action is what makes the difference.</p>
+        <p>Breaks need your session PIN. Choose none, one, two or unlimited, each 3, 5, 10 or 15 minutes long.</p>
         <ul class="feature-list">
-          <li>5-minute PIN-gated breaks</li>
-          <li>Hard Lock mode — no breaks at all</li>
+          <li>PIN-gated breaks you size in advance</li>
+          <li>Hard Lock: no breaks while it is on</li>
           <li>PIN verification uses SHA-256 hashing</li>
         </ul>
       </div>
@@ -366,15 +382,16 @@
 
   <section class="section" id="blocking">
     <div class="section-label">Real Enforcement</div>
-    <h2 class="section-title">Process killed. Firewall rule added.<br />Attempt logged.</h2>
-    <p class="section-desc">Every enforcement action fires immediately using two independent detection methods — no grace period, no warning dialog, no snooze button.</p>
+    <h2 class="section-title">Blocked app closed.<br />Attempt logged.</h2>
+    <p class="section-desc">Rules can run during focus sessions, on a schedule, on a timer or all day. Two detection methods watch for blocked apps.</p>
+    <a href="assets/shots/timed-block.webp" title="Open full size"><img class="shot" src="assets/shots/timed-block.webp" alt="Standalone Block screen, with the notice that timed blocks cannot be cancelled early enlarged" width="1440" height="760" loading="lazy" /></a>
     <div class="grid-2" style="margin-top: 3rem;">
       <div class="card">
         <div class="card-icon icon-purple">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 6l10.5 7L22 6"/><rect x="1" y="4" width="22" height="16" rx="2"/></svg>
         </div>
         <h3>Instant Detection via WinEventHook</h3>
-        <p>A <code style="font-family:monospace;font-size:0.8rem;background:rgba(124,77,255,0.1);padding:0.1rem 0.35rem;border-radius:3px;color:var(--purple-light)">SetWinEventHook</code> fires the moment any blocked app comes to the foreground. A 500ms polling loop catches anything the hook misses, including UWP apps.</p>
+        <p>A <code style="font-family:monospace;font-size:0.8rem;background:rgba(124,77,255,0.1);padding:0.1rem 0.35rem;border-radius:3px;color:var(--purple-light)">SetWinEventHook</code> fires the moment any blocked app comes to the foreground. A background check catches what the hook misses, including UWP apps.</p>
       </div>
       <div class="card">
         <div class="card-icon icon-purple">
@@ -407,12 +424,12 @@
       <div class="card">
         <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div>
         <h3>Keyword Blocker</h3>
-        <p>Block any window whose title contains a keyword — catch social media tabs, news sites, and chat apps without listing every domain.</p>
+        <p>Watches browser window titles for your words. A match can close the whole browser, so save your work first.</p>
       </div>
       <div class="card">
         <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
         <h3>Nuclear Mode</h3>
-        <p>Maximum enforcement — blocks Task Manager, PowerShell, Run dialog, CMD, and 30+ other escape routes.</p>
+        <p>Closes Task Manager, terminals, registry editors and other escape tools: 42 processes in all.</p>
       </div>
       <div class="card">
         <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
@@ -427,9 +444,11 @@
       <div class="card">
         <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg></div>
         <h3>Block Defense</h3>
-        <p>Configure how hard it is to disable your own blocking rules mid-session. Make it easy, require a PIN, or lock it until the session ends.</p>
+        <p>Always-on blocking, recurring schedules and a Global PIN that guards the off switches.</p>
       </div>
     </div>
+    <a href="assets/shots/nuclear-mode.webp" title="Open full size"><img class="shot" src="assets/shots/nuclear-mode.webp" alt="Nuclear Mode screen, with the list of 42 covered processes enlarged" width="1440" height="760" loading="lazy" /></a>
+    <a href="assets/shots/block-defense.webp" title="Open full size"><img class="shot" src="assets/shots/block-defense.webp" alt="Block Defense screen, with the active Global PIN notice enlarged" width="1440" height="760" loading="lazy" /></a>
   </section>
 
   <div class="divider"></div>
@@ -440,40 +459,69 @@
     <p class="section-desc">Beyond blocking, FocusFlow gives you every tool you need to plan, track, and review your focused work.</p>
     <div class="stat-row">
       <div class="stat-box"><div class="stat-num">55+</div><div class="stat-label">Safe input processes whitelisted</div></div>
-      <div class="stat-box"><div class="stat-num">30+</div><div class="stat-label">Escape routes blocked in Nuclear Mode</div></div>
+      <div class="stat-box"><div class="stat-num">42</div><div class="stat-label">Processes covered by Nuclear Mode</div></div>
       <div class="stat-box"><div class="stat-num">4</div><div class="stat-label">Independent crash recovery layers</div></div>
       <div class="stat-box"><div class="stat-num">Local-first</div><div class="stat-label">Personal data stays on your PC</div></div>
     </div>
+    <a href="assets/shots/stats.webp" title="Open full size"><img class="shot" src="assets/shots/stats.webp" alt="My Analytics screen, with the blocked-attempts counter enlarged" width="1440" height="760" loading="lazy" /></a>
     <div class="grid-3" style="margin-top: 3rem;">
       <div class="card">
         <div class="card-icon icon-purple"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
         <h3>Focus Sessions</h3>
-        <p>Pomodoro or custom length sessions with a session PIN, break enforcer, and sound aversion tones that fire every time you try to open a blocked app.</p>
+        <p>Pomodoro or custom length, three strictness levels, an optional one-time PIN and an optional warning sound.</p>
       </div>
       <div class="card">
         <div class="card-icon icon-purple"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
         <h3>Stats &amp; Reports</h3>
-        <p>Focus streaks, session history, temptation log charts, and a weekly focus report automatically delivered every Sunday via Windows notification.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon icon-purple"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 10c-.83 0-1.5-.67-1.5-1.5v-5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5z"/><path d="M20.5 10H19V8.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/><path d="M9.5 14c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5S8 21.33 8 20.5v-5c0-.83.67-1.5 1.5-1.5z"/><path d="M3.5 14H5v1.5c0 .83-.67 1.5-1.5 1.5S2 16.33 2 15.5 2.67 14 3.5 14z"/><path d="M14 14.5c0-.83.67-1.5 1.5-1.5h5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-5c-.83 0-1.5-.67-1.5-1.5z"/><path d="M15.5 19H14v1.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5-.67-1.5-1.5-1.5z"/><path d="M10 9.5C10 8.67 9.33 8 8.5 8h-5C2.67 8 2 8.67 2 9.5S2.67 11 3.5 11h5c.83 0 1.5-.67 1.5-1.5z"/><path d="M8.5 5H10V3.5C10 2.67 9.33 2 8.5 2S7 2.67 7 3.5 7.67 5 8.5 5z"/></svg></div>
-        <h3>Habit Tracker</h3>
-        <p>Build daily habits with a 7-day streak grid. Habits linked to your focus sessions so you see what disciplines drive your most productive days.</p>
+        <p>Focus streaks, session history, a log of blocked attempts, CSV export and a weekly summary from Monday.</p>
       </div>
       <div class="card">
         <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></div>
         <h3>Task Manager</h3>
-        <p>Full task CRUD with priorities, due dates, recurring rules (daily / weekday / weekly / monthly), and Windows alarm notifications.</p>
-      </div>
-      <div class="card">
-        <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></div>
-        <h3>Daily Notes</h3>
-        <p>A private daily journal linked to your session data. Plan your day before a session and review it after — all stored locally, never synced anywhere.</p>
+        <p>Priorities, dates, repeats (daily, weekdays or weekly) and reminders before a scheduled task.</p>
       </div>
       <div class="card">
         <div class="card-icon icon-grey"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
         <h3>100% Private</h3>
-        <p>No account. No internet required for the app. No analytics or tracking. Your tasks, notes, habits, and session history stay in a local SQLite database; optional anonymous crash diagnostics can be disabled in Settings.</p>
+        <p>No account. No internet required for the app. No analytics or tracking. Your tasks and session history stay in a local SQLite database. Crash reports are sent only if you turn them on.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <section class="section" id="everywhere">
+    <h2 class="section-title">Cover the browser and the phone too</h2>
+    <p class="section-desc">FocusFlow for Windows is the main app. These two are separate, free projects from the same maker, each set up on its own.</p>
+    <div class="grid-2">
+      <div class="card platform card-featured">
+        <img class="shot platform-art" style="margin-top:0" src="assets/shots/focusgate.webp" alt="FocusGate promotional image showing its block page and focus timer" width="1400" height="560" loading="lazy" />
+        <h3>FocusGate, the browser extension</h3>
+        <p>Blocks websites inside the browser, where a Windows app cannot see the page address.</p>
+        <ul class="feature-list">
+          <li>Sites and keywords, with schedules</li>
+          <li>Daily time or page-open limits per site</li>
+          <li>Focus timer, no account, MIT licence</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk" target="_blank" rel="noopener">Add to Edge</a>
+          <a class="btn btn-ghost" href="https://addons.mozilla.org/en-US/firefox/addon/focusgate-web/" target="_blank" rel="noopener">Add to Firefox</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev/install.html#chrome" target="_blank" rel="noopener">Chrome (manual install)</a>
+          <a class="btn btn-ghost" href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">Website</a>
+        </div>
+      </div>
+      <div class="card platform">
+        <h3>FocusFlow for Android</h3>
+        <p>An app blocker for your phone, for Android 10 or later, with no root needed.</p>
+        <ul class="feature-list">
+          <li>Blocks apps using Android's accessibility, local VPN and device admin features</li>
+          <li>Can close YouTube Shorts and Instagram Reels and leave the rest of the app usable</li>
+          <li>Scheduled blocking windows and daily allowances</li>
+          <li>Free, open source (AGPL-3.0)</li>
+        </ul>
+        <div class="cta-buttons">
+          <a class="btn btn-primary" href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Get the Android app</a>
+        </div>
       </div>
     </div>
   </section>
@@ -483,9 +531,9 @@
   <section class="section" id="stack">
     <div class="section-label">Tech Stack</div>
     <h2 class="section-title">Kotlin + Compose Desktop.<br />Ships as a standalone Windows EXE.</h2>
-    <p class="section-desc">Built with Kotlin 1.9 and Compose Multiplatform Desktop 1.6. Packaged via jpackage as a standalone EXE, MSI, or MSIX — no separate JVM installation needed.</p>
+    <p class="section-desc">Built with Kotlin 2.2 and Compose Multiplatform Desktop 1.9. Packaged via jpackage as a standalone EXE, MSI, or MSIX — no separate JVM installation needed.</p>
     <div class="stack-row">
-      <span class="tag">Kotlin 1.9.22</span><span class="tag">Compose Multiplatform 1.6.1</span><span class="tag">Material 3</span><span class="tag">JNA 5.14</span><span class="tag">Win32 API</span><span class="tag">SetWinEventHook</span><span class="tag">ProcessHandle (JVM 9+)</span><span class="tag">netsh advfirewall</span><span class="tag">PowerShell</span><span class="tag">SQLite (xerial)</span><span class="tag">SHA-256 PIN</span><span class="tag">jpackage (EXE / MSI / MSIX)</span><span class="tag">Gradle 8.14.2</span><span class="tag">GraalVM CE 19</span><span class="tag">GitHub Actions</span>
+      <span class="tag">Kotlin 2.2.21</span><span class="tag">Compose Multiplatform 1.9.3</span><span class="tag">Material 3</span><span class="tag">JNA 5.14</span><span class="tag">Win32 API</span><span class="tag">SetWinEventHook</span><span class="tag">ProcessHandle (JVM 9+)</span><span class="tag">netsh advfirewall</span><span class="tag">PowerShell</span><span class="tag">SQLite (xerial)</span><span class="tag">SHA-256 PIN</span><span class="tag">jpackage (EXE / MSI / MSIX)</span><span class="tag">Gradle 8.14.3</span><span class="tag">JDK 21</span><span class="tag">GitHub Actions</span>
     </div>
   </section>
 
@@ -534,6 +582,10 @@
           <div class="faq-q">Does FocusFlow block websites?</div>
           <div class="faq-a">FocusFlow can block domains through the Windows hosts file without a browser extension. Administrator access is required; VPNs, Secure DNS, cached DNS, and existing connections can affect blocking.</div>
         </div>
+        <div class="faq-item">
+          <div class="faq-q">Is there a phone or browser version?</div>
+          <div class="faq-a">Yes. FocusFlow for Android and the FocusGate browser extension (Edge, Firefox and Chrome) are separate free apps, each set up on its own.</div>
+        </div>
     </div>
   </section>
 
@@ -545,6 +597,8 @@
       <a href="data-and-backups/">Database &amp; Backups</a>
       <a href="/features/">Features</a>
       <a href="/blog/">Blog</a>
+      <a href="how-to-use/">How to use</a>
+      <a href="https://focusflowweb.pages.dev" target="_blank" rel="noopener">FocusGate extension</a>
       <a href="https://github.com/TITANICBHAI/FocusFlow-PC" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/TITANICBHAI/FocusFlow-PC/releases" target="_blank" rel="noopener">Releases</a>
       <a href="https://focusflowapp.pages.dev" target="_blank" rel="noopener">Android App</a>
