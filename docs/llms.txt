@@ -6,20 +6,20 @@
 FocusFlow is a free Windows 10/11 desktop productivity application that enforces deep focus sessions. Unlike browser extensions or soft timers, it closes distracting applications at the operating-system level as soon as they come to the foreground. Results depend on Windows permissions and system settings (see Limits below).
 
 ## Key Features
-- **Focus Launcher (kiosk mode):** a full-screen workspace on every monitor. It hides the taskbar and lets through only the apps you allow. Choose none, one, two or unlimited breaks of 3, 5, 10 or 15 minutes; they need a one-time PIN. Hard Lock stops breaks.
+- **Focus Launcher (kiosk mode):** a full-screen workspace on every monitor. It hides the taskbar and lets through only the apps you allow. Breaks of 3, 5, 10 or 15 minutes need a one-time PIN, or use Hard Lock for no breaks.
 - **App blocking:** foreground detection through a Windows event hook with a polling fallback. Blocked processes are ended with taskkill /F. Microsoft Store (UWP) apps are covered.
 - **Nuclear Mode:** closes 30+ escape routes such as Task Manager, PowerShell, Command Prompt, the Run dialog and WSL.
 - **Website blocker:** blocks domains for the whole PC through the Windows hosts file (IPv4 and IPv6). Works in every browser without an extension and needs administrator permission.
 - **VPN & Network Shield:** closes popular VPN clients and adds Windows Firewall network-cutoff rules for chosen apps.
-- **Keyword blocker:** matches foreground window titles. The optional FocusGate browser extension blocks by page address.
+- **Keyword blocker:** matches foreground window titles. An optional Microsoft Edge extension adds browser URL matching.
 - **Block schedules, daily allowances and standalone timed blocks.**
 - **PIN protection:** Session, Global and Nuclear PINs, stored as SHA-256 hashes.
 - **Sound aversion:** an optional warning tone when a blocked app is opened.
-- **Productivity tools:** Pomodoro and custom focus sessions, tasks with recurring rules and alarms, stats, weekly report, temptation log and CSV export.
+- **Productivity tools:** Pomodoro and custom focus sessions, tasks with recurring rules and alarms, habit tracker, daily notes, stats, weekly report, temptation log and CSV export.
 - **Safety nets:** an Emergency Break (5 minutes per day, from the tray menu), a taskbar restored by four independent mechanisms, and a standalone Emergency Recovery Tool.
 
 ## Privacy
-FocusFlow is local-first. Tasks and session history are stored in a local SQLite database at %USERPROFILE%\.focusflow\. No account is required, internet access is not needed for normal use, and there is no analytics or usage tracking. Crash reports are off until the user opts in. If enabled, a bounded technical report is sent to the developers through a Discord webhook, and Discord receives the user's IP address. FocusFlow redacts the username, home path and computer name before sending but cannot guarantee that every identifier is removed. Full crash logs stay on the PC. Feedback is sent only when the user submits it.
+FocusFlow is local-first. Tasks, notes, habits and session history are stored in a local SQLite database at %USERPROFILE%\.focusflow\. No account is required, internet access is not needed for normal use, and there is no analytics or usage tracking. Crash reports are off until the user opts in. If enabled, a bounded technical report is sent to the developers through a Discord webhook, and Discord receives the user's IP address. FocusFlow redacts the username, home path and computer name before sending but cannot guarantee that every identifier is removed. Full crash logs stay on the PC. Feedback is sent only when the user submits it.
 
 ## Limits
 - Windows 10 and 11 (64-bit) only. There is no macOS or Linux enforcement.
@@ -32,15 +32,15 @@ FocusFlow is local-first. Tasks and session history are stored in a local SQLite
 - winget: winget install --id 9NJN9FPRQ7T1 --source msstore
 - EXE / MSI installer: https://github.com/TITANICBHAI/FocusFlow-PC/releases
 - Android version (separate app): https://focusflowapp.pages.dev
-- FocusGate browser extension (Edge, Firefox, Chrome): https://focusflowweb.pages.dev
+- Microsoft Edge extension: https://microsoftedge.microsoft.com/addons/detail/mmjhejklaaljidnmabjiloceniacihkk
 
 ## Source Code
 - https://github.com/TITANICBHAI/FocusFlow-PC (GPL-2.0)
 
 ## Tech Stack
-- Kotlin 2.2.21 on JDK 21, Compose Multiplatform Desktop 1.9.3 (Material 3)
+- Kotlin 1.9.22 on JDK 19, Compose Multiplatform Desktop 1.6.1 (Material 3)
 - JNA 5.14 (Win32 APIs), SQLite via sqlite-jdbc, kotlinx.coroutines
-- Gradle 8.14.3, jpackage (EXE, MSI) and MSIX (Microsoft Store), GitHub Actions CI
+- Gradle 8.6, jpackage (EXE, MSI) and MSIX (Microsoft Store), GitHub Actions CI
 
 ## Supported Languages
 English, Spanish (Español), Brazilian Portuguese (Português), French (Français), German (Deutsch), Japanese (日本語), Chinese Simplified (中文简体), Korean (한국어)
@@ -55,7 +55,6 @@ English, Spanish (Español), Brazilian Portuguese (Português), French (Françai
 - Home (KO): https://focusflowpc.pages.dev/ko/
 - Home (PT-BR): https://focusflowpc.pages.dev/pt-br/
 - Features: https://focusflowpc.pages.dev/features/
-- How to use: https://focusflowpc.pages.dev/how-to-use/
 - Data and backups: https://focusflowpc.pages.dev/data-and-backups/
 - Blog: https://focusflowpc.pages.dev/blog/
 - Privacy Policy: https://focusflowpc.pages.dev/privacy-policy/
