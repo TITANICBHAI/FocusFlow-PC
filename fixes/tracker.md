@@ -322,5 +322,5 @@ All applicable test items stay unchecked until a human runs the named scenario o
 ### 2026-12-06 — v2.0.7 telemetry fixes (unverified, awaiting CI)
 
 - Fixed from the v2.0.7 telemetry (PIN dialog state re-read, closed-database crash on `BlockDefenseScreen`, startup budget spent before the first open attempt, uninformative `SingleInstanceGuard` failures, cleanup running on non-fatal exceptions, un-isolated shutdown). Full history of all 59 telemetry events, root causes and the file-by-file change list: [V2.0.7-TELEMETRY-FIXES.md](V2.0.7-TELEMETRY-FIXES.md).
-- **Verification:** not compiled and not run locally (Gradle/Maven blocked in the authoring sandbox). New `Unit tests` workflow is the first real check. No Windows behaviour was tested; W1–W15 are unchanged and stay open.
+- **Verification:** not compiled locally (Gradle/Maven blocked in the authoring sandbox); compiled and tested on GitHub `windows-latest` via the new `Unit tests` workflow. All new tests pass. Baseline `main` had 97 failing tests (open `sqlite-jdbc-0.log` handle blocked scratch-folder cleanup on Windows); that is fixed, leaving 36 failures, all in `LauncherLaunchCoordinatorTest` and also failing on unmodified `main` (not investigated). No manual Windows check was done; W1–W15 are unchanged and stay open.
 - No version bump; no real profile touched.
