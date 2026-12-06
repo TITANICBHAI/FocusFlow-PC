@@ -165,6 +165,22 @@ class DatabaseStartupLifecycleTest {
         assertEquals(emptyList(), Database.getBlockSchedules())
     }
 
+    // ── Test hygiene: a reset must not leave the profile folder's log file open (Windows CI) ──
+
+    @Test
+    fun resetForTestReleasesTheSqliteJdbcLogFile() {
+        val dbFile = tempDir.resolve("log-release.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+        val dataDir = tempDir.resolve("profile-home").resolve(".focusflow")
+        val lockBefore = Files.list(dataDir).use { files -> files.anyMatch { it.fileName.toString().endsWith(".lck") } }
+        assertTrue(lockBefore, "precondition: the JUL FileHandler holds sqlite-jdbc-0.log.lck while open")
+
+        Database.resetForTest()
+
+        val lockAfter = Files.list(dataDir).use { files -> files.anyMatch { it.fileName.toString().endsWith(".lck") } }
+        assertFalse(lockAfter, "the log file handler is still open; Windows cannot delete the profile folder")
+    }
+
     private fun restoreProperty(name: String, value: String?) {
         if (value == null) System.clearProperty(name) else System.setProperty(name, value)
     }

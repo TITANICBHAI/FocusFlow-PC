@@ -81,6 +81,25 @@ internal object SqliteJdbcLogCapture {
     @Synchronized
     fun filePattern(): String? = installedLogFilePattern
 
+    /**
+     * Closes the file handler so the log file in the profile folder is no longer held open.
+     * [install] opens a new one on the next native load. Used by test resets: on Windows an open
+     * handle makes deleting the scratch profile fail, which broke about 100 database tests on CI.
+     */
+    @Synchronized
+    internal fun releaseFileHandlerForTest() {
+        val handler = fileHandler ?: return
+        try {
+            logger.removeHandler(handler)
+            handler.close()
+        } catch (failure: Throwable) {
+            rethrowIfFatalOrCancelled(failure)
+        } finally {
+            fileHandler = null
+            installedLogFilePattern = null
+        }
+    }
+
     fun snapshot(): String {
         synchronized(this) {
             try {
