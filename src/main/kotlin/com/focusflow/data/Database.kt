@@ -83,9 +83,23 @@ internal fun classifySqliteFailure(failure: SQLException): SqliteFailureKind {
     }
 }
 
+/**
+ * Thrown by any raw database accessor while there is no usable connection.
+ *
+ * [closed] is true when the connection existed and was then closed on purpose (quit, restart,
+ * relaunch as administrator). In v2.0.7 and earlier that case printed the stale startup result, so the
+ * message read "unavailable: Ready", which looked like a contradiction and hid the real cause.
+ */
 class DatabaseUnavailableException(
-    val state: DbInitResult?
-) : IllegalStateException("FocusFlow database is unavailable: $state")
+    val state: DbInitResult?,
+    val closed: Boolean = false
+) : IllegalStateException(
+    if (closed) {
+        "FocusFlow database is closed (the app is shutting down or restarting); last startup result: $state"
+    } else {
+        "FocusFlow database is unavailable: $state"
+    }
+)
 
 class SchemaMismatchException(
     val missingColumn: String
@@ -124,6 +138,7 @@ object Database {
     private val dtFmt   = DateTimeFormatter.ISO_LOCAL_DATE_TIME
     private val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
     internal const val UNFINISHED_FOCUS_SESSION_MAX_AGE_HOURS = 12L
+    private const val SLOW_PRE_OPEN_LOG_MS = 2_000L
 
     internal const val UPDATE_DAILY_FOCUS_MINUTES_SQL =
         "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND completed = 1 AND actual_minutes > 0"
@@ -150,12 +165,33 @@ object Database {
     private val migrationConnection = ThreadLocal<Connection?>()
     @Volatile private var lastInitResult: DbInitResult? = null
 
+    /** True between a deliberate [close] and the next successful [init]. */
+    @Volatile private var closedAfterOpen = false
+
+    /**
+     * Test seam: runs after the native-library load and the sidecar snapshot, i.e. inside the
+     * pre-open phase, so a test can simulate a slow antivirus scan or a very large WAL file.
+     */
+    @Volatile
+    internal var preOpenHookForTest: (() -> Unit)? = null
+
+    /**
+     * Human-readable timings of the most recent startup ("native=12ms snapshot=40ms open=3ms ..."),
+     * for the startup report and telemetry. Empty until [init] has run.
+     */
+    @Volatile
+    var lastStartupPhaseSummary: String = ""
+        private set
+
+    private fun unavailable(): DatabaseUnavailableException =
+        DatabaseUnavailableException(lastInitResult, closedAfterOpen)
+
     private val connection: Connection
         get() {
             val active = conn
             if (active != null && runCatching { !active.isClosed }.getOrDefault(false)) return active
             migrationConnection.get()?.let { return it }
-            throw DatabaseUnavailableException(lastInitResult)
+            throw unavailable()
         }
 
     @PublishedApi
@@ -214,7 +250,7 @@ object Database {
 
         try {
             val dbDir = dbFile.absoluteFile.parentFile ?: File(".")
-            val startedAtNs = System.nanoTime()
+            val initStartedNs = System.nanoTime()
             if (!dbDir.exists() && !dbDir.mkdirs()) {
                 return finishFailed(IOException("Could not create database directory: $dbDir"), dbFile)
             }
@@ -228,11 +264,30 @@ object Database {
                         return finishFailed(nativeStatus.failure, dbFile)
                 }
             }
+            val nativeDoneNs = System.nanoTime()
 
             val (sidecarSnapshots, snapshotFailure) = captureSidecarSnapshots(dbFile)
             if (snapshotFailure != null) return finishFailed(snapshotFailure, dbFile)
+            val snapshotDoneNs = System.nanoTime()
 
-            val first = openWithRetries(dbFile, policy, startedAtNs)
+            preOpenHookForTest?.invoke()
+
+            // The open budget (InitPolicy.totalDeadlineMs) exists to bound waiting on a LOCK.
+            // Its clock therefore starts here, at the first open attempt. In v2.0.7 and earlier it
+            // started at the top of this function, so a slow native load or sidecar snapshot
+            // (antivirus, a very large WAL) used the whole budget, no attempt was made, and
+            // the result was reported as "locked after 0 attempts".
+            val openStartedNs = System.nanoTime()
+            val nativeMs = (nativeDoneNs - initStartedNs) / 1_000_000L
+            val snapshotMs = (snapshotDoneNs - nativeDoneNs) / 1_000_000L
+            val preOpenMs = (openStartedNs - initStartedNs) / 1_000_000L
+
+            val first = openWithRetries(dbFile, policy, openStartedNs)
+            val openMs = (System.nanoTime() - openStartedNs) / 1_000_000L
+            lastStartupPhaseSummary = "native=${nativeMs}ms snapshot=${snapshotMs}ms preOpen=${preOpenMs}ms open=${openMs}ms"
+            if (preOpenMs >= SLOW_PRE_OPEN_LOG_MS) {
+                logDatabaseMessage(dbFile, "Slow database pre-open phase: $lastStartupPhaseSummary")
+            }
             if (first is OpenResult.Ready) {
                 cleanupSidecarSnapshots(sidecarSnapshots)
                 return finishReady()
@@ -247,7 +302,7 @@ object Database {
             val failure = first as OpenResult.Failure
             val kind = failure.kind
             if (kind == SqliteFailureKind.BUSY || kind == SqliteFailureKind.LOCKED) {
-                return finishBusy(failure, startedAtNs, dbFile)
+                return finishBusy(failure, openStartedNs, dbFile)
             }
 
             if (kind != SqliteFailureKind.CORRUPT && kind != SqliteFailureKind.NOTADB) {
@@ -264,11 +319,14 @@ object Database {
                 )
             }
 
-            val afterRecovery = openWithRetries(dbFile, policy, startedAtNs)
+            // Archiving the corrupt set copies and hashes it, which can take a while. The retry
+            // gets its own budget for the same reason as above.
+            val recoveryOpenStartedNs = System.nanoTime()
+            val afterRecovery = openWithRetries(dbFile, policy, recoveryOpenStartedNs)
             return when (afterRecovery) {
                 OpenResult.Ready -> finishReady()
                 is OpenResult.Failure -> when (afterRecovery.kind) {
-                    SqliteFailureKind.BUSY, SqliteFailureKind.LOCKED -> finishBusy(afterRecovery, startedAtNs, dbFile)
+                    SqliteFailureKind.BUSY, SqliteFailureKind.LOCKED -> finishBusy(afterRecovery, recoveryOpenStartedNs, dbFile)
                     else -> finishFailed(afterRecovery.cause, dbFile)
                 }
             }
@@ -368,6 +426,8 @@ object Database {
         wizardReadOnlyConnection = false
         wizardReadOnlyDatabasePath = null
         lastInitResult = null
+        closedAfterOpen = false
+        lastStartupPhaseSummary = ""
         _startupState.value = DbStartupState.NotStarted
         recoveryFileOpsForTest = null
         dataSourceFactoryForTest = null
@@ -380,6 +440,9 @@ object Database {
     fun close() {
         val current = conn ?: return
         val readOnlyWizardConnection = wizardReadOnlyConnection
+        // Set before the connection is dropped, so a reader that finds no connection can already
+        // tell it was closed on purpose (v2.0.7 reported this as "unavailable: Ready").
+        closedAfterOpen = true
         conn = null
         wizardReadOnlyConnection = false
         wizardReadOnlyDatabasePath = null
@@ -475,11 +538,13 @@ object Database {
         while (attempt < policy.maxAttempts) {
             val elapsedMs = (System.nanoTime() - startedAtNs) / 1_000_000L
             val remainingMs = policy.totalDeadlineMs - elapsedMs
-            if (remainingMs <= 0L) break
+            // The deadline is applied BETWEEN attempts. The first attempt always runs, so a
+            // lock is never reported without SQLite having been asked to open the file.
+            if (remainingMs <= 0L && attempt > 0) break
 
             attempt++
             _startupState.value = DbStartupState.Opening(attempt, elapsedMs)
-            val effectiveBusyTimeoutMs = minOf(policy.busyTimeoutMs.toLong(), remainingMs)
+            val effectiveBusyTimeoutMs = (if (remainingMs > 0L) minOf(policy.busyTimeoutMs.toLong(), remainingMs) else policy.busyTimeoutMs.toLong())
                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val failure = tryOpenAndMigrate(dbFile, effectiveBusyTimeoutMs)
             if (failure == null) return OpenResult.Ready
@@ -648,10 +713,25 @@ object Database {
         }
     }
 
-    private fun sha256(file: File): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file.toPath()))
+    /**
+     * Streams the file instead of loading it whole: a large WAL file no longer has to fit in the
+     * 1 GB heap (v1.0.7 had 11 OutOfMemoryError crashes) just to be fingerprinted at startup.
+     */
+    private fun sha256(file: File): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(file.toPath()).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest()
+    }
 
     private fun finishReady(): DbInitResult.Ready {
+        closedAfterOpen = false
         lastInitResult = DbInitResult.Ready
         _startupState.value = DbStartupState.Ready
         return DbInitResult.Ready
@@ -1863,7 +1943,7 @@ object Database {
     internal fun readSetting(key: String): SettingRead {
         val testStore = settingsStoreForTest
         if (testStore == null && !isReady) {
-            return SettingRead.Unreadable(DatabaseUnavailableException(lastInitResult))
+            return SettingRead.Unreadable(unavailable())
         }
 
         return try {
@@ -1891,7 +1971,7 @@ object Database {
     internal fun writeSetting(key: String, value: String): SettingWrite {
         val testStore = settingsStoreForTest
         if (testStore == null && !isReady) {
-            return SettingWrite.Failed(DatabaseUnavailableException(lastInitResult))
+            return SettingWrite.Failed(unavailable())
         }
 
         return try {
@@ -1915,7 +1995,7 @@ object Database {
     internal fun writeSettings(pairs: Map<String, String>): SettingWrite {
         val testStore = settingsStoreForTest
         if (testStore == null && !isReady) {
-            return SettingWrite.Failed(DatabaseUnavailableException(lastInitResult))
+            return SettingWrite.Failed(unavailable())
         }
 
         return try {

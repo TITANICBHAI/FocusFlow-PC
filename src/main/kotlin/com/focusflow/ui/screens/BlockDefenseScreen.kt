@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.focusflow.data.Database
+import com.focusflow.data.DatabaseUnavailableException
 import com.focusflow.data.models.BlockSchedule
 import com.focusflow.data.models.hasValidTimeRange
 import com.focusflow.data.models.isActiveAt
@@ -36,6 +37,40 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
+
+/** Everything BlockDefenseScreen shows that comes from the database, read in one go. */
+internal data class BlockDefenseSnapshot(
+    val alwaysOn: Boolean,
+    val vpnEnabled: Boolean,
+    val soundAversion: Boolean,
+    val temptationLog: Boolean,
+    val globalPinSet: Boolean,
+    val blockSchedules: List<BlockSchedule>
+)
+
+/**
+ * Reads the screen's data, or returns null when the database is closed or unavailable.
+ *
+ * The strict read (block schedules) goes FIRST. The setting reads are lenient and return "off"
+ * for an unavailable database, so doing them first and then failing would have painted every
+ * toggle as OFF. A null result means "keep the values already on screen". The v2.0.7 crash of
+ * 2026-12-01 was this read racing the database close during quit or relaunch-as-administrator.
+ */
+internal fun readBlockDefenseSnapshot(): BlockDefenseSnapshot? {
+    return try {
+        val schedules = Database.getBlockSchedules()
+        BlockDefenseSnapshot(
+            alwaysOn = Database.getSetting("always_on_enforcement") == "true",
+            vpnEnabled = Database.getSetting("vpn_block_enabled") == "true",
+            soundAversion = Database.getSetting("sound_aversion") == "true",
+            temptationLog = Database.getSetting("temptation_log") == "true",
+            globalPinSet = GlobalPin.isSet(),
+            blockSchedules = schedules
+        )
+    } catch (_: DatabaseUnavailableException) {
+        null
+    }
+}
 
 @Composable
 fun BlockDefenseScreen(onNavigateToVpn: () -> Unit = {}, onNavigateToAppBlocker: () -> Unit = {}) {
@@ -58,13 +93,15 @@ fun BlockDefenseScreen(onNavigateToVpn: () -> Unit = {}, onNavigateToAppBlocker:
 
     fun reload() {
         scope.launch {
-            withContext(Dispatchers.IO) {
-                alwaysOn      = Database.getSetting("always_on_enforcement") == "true"
-                vpnEnabled    = Database.getSetting("vpn_block_enabled") == "true"
-                soundAversion = Database.getSetting("sound_aversion") == "true"
-                temptationLog = Database.getSetting("temptation_log") == "true"
-                globalPinSet = GlobalPin.isSet()
-                blockSchedules = Database.getBlockSchedules()
+            val snapshot = withContext(Dispatchers.IO) { readBlockDefenseSnapshot() }
+            // null: the database is closed (quit or restart in progress). Keep what is on screen.
+            if (snapshot != null) {
+                alwaysOn       = snapshot.alwaysOn
+                vpnEnabled     = snapshot.vpnEnabled
+                soundAversion  = snapshot.soundAversion
+                temptationLog  = snapshot.temptationLog
+                globalPinSet   = snapshot.globalPinSet
+                blockSchedules = snapshot.blockSchedules
             }
         }
     }

@@ -318,3 +318,9 @@ All applicable test items stay unchecked until a human runs the named scenario o
 - [ ] All OWNER DECISION items are resolved or remain explicitly deferred.
 - [ ] Final reconciliation matches implementation, test XML, phase reports, and Windows evidence; final report lists unverified behavior and discrepancies.
 
+
+### 2026-12-06 — v2.0.7 telemetry fixes (unverified, awaiting CI)
+
+- Fixed from the v2.0.7 telemetry (PIN dialog state re-read, closed-database crash on `BlockDefenseScreen`, startup budget spent before the first open attempt, uninformative `SingleInstanceGuard` failures, cleanup running on non-fatal exceptions, un-isolated shutdown). Full history of all 59 telemetry events, root causes and the file-by-file change list: [V2.0.7-TELEMETRY-FIXES.md](V2.0.7-TELEMETRY-FIXES.md).
+- **Verification:** not compiled and not run locally (Gradle/Maven blocked in the authoring sandbox). New `Unit tests` workflow is the first real check. No Windows behaviour was tested; W1–W15 are unchanged and stay open.
+- No version bump; no real profile touched.

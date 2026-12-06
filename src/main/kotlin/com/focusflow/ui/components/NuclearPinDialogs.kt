@@ -213,11 +213,15 @@ fun NuclearPinSetupDialog(pinAlreadySet: Boolean, onDismiss: () -> Unit, onChang
                                     withContext(Dispatchers.IO) { NuclearPin.clearForced() }
                                     onChanged()
                                 } else {
+                                    // Read the typed values ONCE; newPin is Compose state and must not
+                                    // be re-read after the dispatcher hop to IO.
+                                    val pin = newPin
+                                    val confirm = confirmPin
                                     when {
-                                        newPin.length < 4      -> error = "PIN must be at least 4 characters."
-                                        newPin != confirmPin   -> error = "PINs do not match."
+                                        pin.length < 4      -> error = "PIN must be at least 4 characters."
+                                        pin != confirm      -> error = "PINs do not match."
                                         else -> {
-                                            withContext(Dispatchers.IO) { NuclearPin.set(newPin) }
+                                            withContext(Dispatchers.IO) { NuclearPin.set(pin) }
                                             onChanged()
                                         }
                                     }
@@ -226,6 +230,8 @@ fun NuclearPinSetupDialog(pinAlreadySet: Boolean, onDismiss: () -> Unit, onChang
                         }
                         } catch (failure: SettingWriteException) {
                             error = PinPolicy.SETTINGS_WRITE_ERROR
+                        } catch (failure: IllegalArgumentException) {
+                            error = "PIN must be at least 4 characters."
                         }
                     }
                 },
