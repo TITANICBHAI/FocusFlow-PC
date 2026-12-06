@@ -1702,8 +1702,20 @@ class LauncherLaunchCoordinatorTest {
         override fun unsupportedReason(app: FocusLauncherApp): String? =
             unsupportedLaunchReason
 
-        override fun validateExecutable(app: FocusLauncherApp): ExecutablePreflightResult =
-            executablePreflightResult ?: super<LaunchPlatform>.validateExecutable(app)
+        override fun validateExecutable(app: FocusLauncherApp): ExecutablePreflightResult {
+            executablePreflightResult?.let { return it }
+            val real = super<LaunchPlatform>.validateExecutable(app)
+            // On a Windows host the real check also asks whether the file exists. These tests use made-up
+            // paths such as C:\Apps\sample.exe, which exist on no machine, so on Windows every launch was
+            // rejected with NotFound before the spawn and 36 tests saw spawnCount == 0 (CI, 2026-12-06).
+            // The file-existence rule is not what these tests cover; the name-based rules (updater,
+            // installer) still apply. A missing path is still NotFound.
+            return if (real == ExecutablePreflightResult.NotFound && !app.exePath.isNullOrBlank()) {
+                ExecutablePreflightResult.Supported
+            } else {
+                real
+            }
+        }
 
         override suspend fun validateExecutableAsync(
             app: FocusLauncherApp
