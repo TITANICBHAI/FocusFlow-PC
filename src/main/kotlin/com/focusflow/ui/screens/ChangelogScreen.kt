@@ -31,10 +31,35 @@ internal data class ChangelogEntry(
 
 internal val CHANGELOG = listOf(
     ChangelogEntry(
-        version    = "2.0.7",
-        date       = "November 2026",
+        version    = "2.0.8",
+        date       = "December 2026",
         badge      = "RELEASED",
         badgeColor = Success,
+        changes    = listOf(
+            "FIX" to "Nuclear Mode no longer ends FocusFlow's own helper windows. It used to end every PowerShell by name, which could stop the very command that applies Nuclear Mode's own network lock, or a Watchdog run. Your own PowerShell, Command Prompt and other escape tools are still closed",
+            "SEC" to "FocusFlow's own helpers are now recognised by identity (the exact process, when it started and which program it is), not by name. A copy of cmd.exe or PowerShell placed in another folder cannot pass as a FocusFlow helper",
+            "FIX" to "Blocking powershell.exe (or another tool FocusFlow itself uses) as an app no longer ends FocusFlow's own helper that runs the firewall. Only your own copies are closed",
+            "FIX" to "VPN Shield and Network Shield: ending a Focus session now removes only the firewall rules that session added. Nuclear Mode's rules and the rules you made yourself (App Blocker and VPN screens) stay in place. Before, session end deleted all of them while the screen still showed them as on",
+            "FIX" to "Network Shield and VPN Shield rule state can no longer get out of step with the Windows Firewall, for example showing \"blocked\" when no rule exists",
+            "SEC" to "A firewall rule is now checked against the program it really points to, not only by name. A copy of an app's name in another folder can no longer receive the rule, and when an app updates into a new folder its rule is re-applied within 10 minutes",
+            "FIX" to "System tools FocusFlow starts (scheduled-task, network lookup and settings tools) now have time limits, so one that hangs can no longer freeze the part of FocusFlow waiting for it. They are started from their full Windows folder path",
+            "FIX" to "A harmless error in one background task no longer switches off Nuclear Mode, Always-On and your focus session. Protection is only cleaned up when FocusFlow is really going down (its main thread fails, it runs out of memory, or a program component cannot load). Other errors are reported as \"non-fatal\", and a repeated one is not reported again and again",
+            "FIX" to "Every different crash is now reported. Before, the first crash report blocked all later ones",
+            "FIX" to "Setting the Session PIN, Global PIN or Nuclear PIN: the PIN you typed is now checked and saved as one value. If it is rejected, an inline message appears instead of FocusFlow crashing",
+            "FIX" to "Block Defense screen: no longer crashes when FocusFlow is closing or restarting, and it keeps showing your settings instead of repainting everything as OFF",
+            "FIX" to "Start-up: a slow first start (for example antivirus scanning FocusFlow's files) is no longer reported as \"database locked after 0 attempts\". The 35-second open limit now starts when the first open attempt starts, and an open attempt is always made",
+            "FIX" to "Starting FocusFlow twice: a second start that comes while the first is still starting up now waits briefly and finds it, instead of reporting a stuck previous instance",
+            "FIX" to "Quitting FocusFlow: one failing step can no longer stop the rest. The database is always closed, the start-up lock released and the app exited, so the next start is not blocked by a leftover instance",
+            "IMP" to "Diagnostic reports now say why the single-instance check failed and how long each start-up phase took, so the next report can be diagnosed",
+            "IMP" to "Automated tests now run on Windows in GitHub. About 130 tests that failed there only because of the test setup (an open log file and made-up program paths) were fixed. The app itself is unchanged by this",
+            "UPD" to "These fixes are covered by automated tests that pass on Windows, but the enforcement fixes (Nuclear Mode, firewall rules, helper recognition) still need hands-on verification on a real Windows PC"
+        )
+    ),
+    ChangelogEntry(
+        version    = "2.0.7",
+        date       = "November 2026",
+        badge      = "FIX",
+        badgeColor = Error,
         changes    = listOf(
             "FIX" to "Focus Launcher: if starting an app fails, FocusFlow now automatically tries other ways to start it with your normal (non-administrator) rights before giving up. A way is only remembered once the app has actually opened. An app that ends up with administrator rights, or whose rights can't be checked, is not brought forward",
             "IMP" to "Focus Launcher: when Windows refuses to start an app, the log now records the facts needed to find out why (sessions, token type, required privilege, Secondary Logon service)",
