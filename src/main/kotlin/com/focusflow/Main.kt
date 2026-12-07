@@ -312,38 +312,59 @@ private fun FocusFlowDesktop(
                     shutdownStarted.set(false)
                     return@Thread
                 }
+                // Every step is isolated. In v2.0.7 and earlier this was a straight line of calls, so one
+                // exception (for example in NuclearMode.awaitCleanup()) skipped Database.close(),
+                // launch.release() and exitApplication(): the process kept the instance lock,
+                // could not quit again (shutdownStarted stayed true) and made every later launch
+                // report "A previous FocusFlow process held the startup lock but did not respond".
+                fun step(name: String, action: () -> Unit) {
+                    try {
+                        action()
+                    } catch (failure: Throwable) {
+                        runCatching {
+                            com.focusflow.enforcement.EnforcementLog.warn(
+                                "Shutdown",
+                                "Step '$name' failed (${failure.javaClass.simpleName}); continuing to quit"
+                            )
+                        }
+                    }
+                }
                 // A Quit the user chose and was allowed to make: the watchdog is for a crash or a
                 // kill, so it must not start FocusFlow again behind their back. Starting FocusFlow
                 // again switches it back on. Never throws and never delays the Quit for long.
-                com.focusflow.enforcement.WatchdogPause.pauseIfDeliberateQuit(skipQuitAuthorization, preserveNuclearMode)
-                com.focusflow.services.FocusLauncherService.exit()
-                KillSwitchService.deactivate()
-                FocusSessionService.end(completed = false)
-                FocusSessionService.dispose()
-                com.focusflow.services.WeeklyReportService.stopScheduler()
-                com.focusflow.services.TaskAlarmService.stop()
-                com.focusflow.services.RecurringTaskService.stop()
-                com.focusflow.services.BlockScheduleService.stop()
-                com.focusflow.services.DailyAllowanceTracker.stop()
-                com.focusflow.services.AutoBackupService.stop()
-                if (preserveNuclearMode) {
-                    com.focusflow.enforcement.NuclearMode.suspendForElevationHandoff()
-                } else {
-                    // The process is ending: drop a Focus Launcher session's hold too, so
-                    // the firewall rules and hardening are removed with the process.
-                    com.focusflow.enforcement.NuclearMode.releaseSessionHold()
-                    com.focusflow.enforcement.NuclearMode.disable()
-                    com.focusflow.enforcement.NuclearMode.awaitCleanup()
+                step("watchdog-pause") {
+                    com.focusflow.enforcement.WatchdogPause.pauseIfDeliberateQuit(skipQuitAuthorization, preserveNuclearMode)
                 }
-                ProcessMonitor.dispose()
-                com.focusflow.enforcement.WindowsSessionStateMonitor.stop()
-                AppBlocker.dispose()
+                step("focus-launcher") { com.focusflow.services.FocusLauncherService.exit() }
+                step("kill-switch") { KillSwitchService.deactivate() }
+                step("focus-session-end") { FocusSessionService.end(completed = false) }
+                step("focus-session-dispose") { FocusSessionService.dispose() }
+                step("weekly-report") { com.focusflow.services.WeeklyReportService.stopScheduler() }
+                step("task-alarm") { com.focusflow.services.TaskAlarmService.stop() }
+                step("recurring-tasks") { com.focusflow.services.RecurringTaskService.stop() }
+                step("block-schedule") { com.focusflow.services.BlockScheduleService.stop() }
+                step("daily-allowance") { com.focusflow.services.DailyAllowanceTracker.stop() }
+                step("auto-backup") { com.focusflow.services.AutoBackupService.stop() }
+                step("nuclear-mode") {
+                    if (preserveNuclearMode) {
+                        com.focusflow.enforcement.NuclearMode.suspendForElevationHandoff()
+                    } else {
+                        // The process is ending: drop a Focus Launcher session's hold too, so
+                        // the firewall rules and hardening are removed with the process.
+                        com.focusflow.enforcement.NuclearMode.releaseSessionHold()
+                        com.focusflow.enforcement.NuclearMode.disable()
+                        com.focusflow.enforcement.NuclearMode.awaitCleanup()
+                    }
+                }
+                step("process-monitor") { ProcessMonitor.dispose() }
+                step("session-state-monitor") { com.focusflow.enforcement.WindowsSessionStateMonitor.stop() }
+                step("app-blocker") { AppBlocker.dispose() }
                 // Stop queued firewall work and end a PowerShell run still in progress, so the
                 // process does not exit with one running or a half-finished batch pending.
-                com.focusflow.enforcement.NetworkBlocker.shutdown()
-                SystemTrayManager.remove()
-                Database.close()
-                launch.release()
+                step("network-blocker") { com.focusflow.enforcement.NetworkBlocker.shutdown() }
+                step("tray") { SystemTrayManager.remove() }
+                step("database-close") { Database.close() }
+                step("instance-lock") { launch.release() }
                 exitApplication()
             }, "FocusFlow-Shutdown").also { it.isDaemon = true }.start()
         }
@@ -388,7 +409,9 @@ private fun FocusFlowDesktop(
                     reportStartupIssueOnce(
                         key = "instance-lock-unresponsive",
                         source = "SingleInstanceGuard",
-                        message = "A previous FocusFlow process held the startup lock but did not respond to the request to show its window."
+                        message = "FocusFlow could not take or reach the startup lock. Reason: " +
+                            "${SingleInstanceGuard.lastFailure?.summary ?: "UNKNOWN"}. " +
+                            "Only some reasons mean another FocusFlow process exists; it will keep retrying every 10 seconds."
                     )
                     delay(10_000L)
                     continue
@@ -449,7 +472,14 @@ private fun FocusFlowDesktop(
                     reportStartupIssueOnce(
                         key = "database-busy",
                         source = "Database.busy",
-                        message = "The database remained locked after ${result.attempts} attempts and ${result.waitedMs}ms. Background services were not started; FocusFlow will retry automatically.",
+                        message = (
+                            if (result.attempts > 0) {
+                                "The database remained locked after ${result.attempts} attempts and ${result.waitedMs}ms."
+                            } else {
+                                "The database startup deadline expired before the first open attempt (${result.waitedMs}ms); nothing was locked."
+                            }
+                            ) + " Phases: ${Database.lastStartupPhaseSummary.ifEmpty { "n/a" }}." +
+                            " Background services were not started; FocusFlow will retry automatically.",
                         cause = result.cause
                     )
                     delay(10_000L)

@@ -252,16 +252,22 @@ fun GlobalPinSetupDialog(
                         TextButton(onClick = { step = PinSetupStep.CHOOSE }) { Text(s.btnBack, color = OnSurface2) }
                         Button(
                             onClick = {
+                                // Read the typed values ONCE, on this click. customPin is Compose state:
+                                // re-reading it inside withContext(IO) could see a different value.
+                                val pin = customPin
+                                val confirm = confirmPin
                                 when {
-                                     customPin.length < PinPolicy.MIN_LENGTH -> pinError = s.pinSetupMinChars
-                                     customPin.length > PinPolicy.MAX_LENGTH -> pinError = "PIN must be at most ${PinPolicy.MAX_LENGTH} characters"
-                                    customPin != confirmPin -> pinError = s.pinSetupNoMatch
+                                     pin.length < PinPolicy.MIN_LENGTH -> pinError = s.pinSetupMinChars
+                                     pin.length > PinPolicy.MAX_LENGTH -> pinError = "PIN must be at most ${PinPolicy.MAX_LENGTH} characters"
+                                    pin != confirm -> pinError = s.pinSetupNoMatch
                                      else -> scope.launch {
                                          try {
-                                             withContext(Dispatchers.IO) { GlobalPin.set(customPin) }
+                                             withContext(Dispatchers.IO) { GlobalPin.set(pin) }
                                              onComplete()
                                          } catch (failure: SettingWriteException) {
                                              pinError = PinPolicy.SETTINGS_WRITE_ERROR
+                                         } catch (failure: IllegalArgumentException) {
+                                             pinError = s.pinSetupMinChars
                                          }
                                      }
                                 }

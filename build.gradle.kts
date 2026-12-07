@@ -39,6 +39,13 @@ tasks.test {
     systemProperty("focusflow.app.version", project.version.toString())
     systemProperty("focusflow.test.expected-app-version", project.version.toString())
     systemProperty("focusflow.telemetry", "off")
+    // Show the full exception (message, cause, suppressed) in the console and CI log. Without this a
+    // failed cleanup prints only "FileSystemException at Foo.kt:43" and the locked file is invisible.
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showCauses = true
+        showStackTraces = false
+    }
 }
 
 compose.desktop {

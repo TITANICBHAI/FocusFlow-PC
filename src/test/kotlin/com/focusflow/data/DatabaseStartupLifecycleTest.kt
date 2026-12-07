@@ -1,0 +1,187 @@
+package com.focusflow.data
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.DriverManager
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.io.TempDir
+
+/**
+ * v2.0.7 diagnosis, F3 (`Database.busy` "locked after 0 attempts and 102436ms") and F2
+ * (`DatabaseUnavailableException ... unavailable: Ready`).
+ *
+ * F3: the 35 s startup deadline started before the native-library load and the sidecar snapshot,
+ * so a slow pre-open phase used up the whole budget and no open attempt was ever made. The result
+ * was reported as "locked" although SQLite never touched the file.
+ *
+ * F2: Database.close() left lastInitResult at Ready, so a screen reading after the app closed the
+ * database got a message that said the database was both unavailable and Ready.
+ */
+class DatabaseStartupLifecycleTest {
+
+    @TempDir
+    lateinit var tempDir: Path
+
+    private var previousUserHome: String? = null
+    private var previousTelemetry: String? = null
+
+    @BeforeEach
+    fun isolateProfileAndNativeBootstrap() {
+        Database.resetForTest()
+        previousUserHome = System.getProperty("user.home")
+        previousTelemetry = System.getProperty("focusflow.telemetry")
+        val profileHome = tempDir.resolve("profile-home")
+        Files.createDirectories(profileHome)
+        System.setProperty("user.home", profileHome.toString())
+        System.setProperty("focusflow.telemetry", "off")
+        NativeSqlite.testHooksForTest = NativeSqliteTestHooks(
+            candidates = emptyList(),
+            defaultInitialize = { org.sqlite.SQLiteJDBCLoader.initialize() },
+            cacheSuccessfulLoad = true
+        )
+    }
+
+    @AfterEach
+    fun restoreProfileProperties() {
+        Database.preOpenHookForTest = null
+        Database.resetForTest()
+        restoreProperty("user.home", previousUserHome)
+        restoreProperty("focusflow.telemetry", previousTelemetry)
+    }
+
+    // ── F3: the open budget must not be spent before the first open attempt ────────
+
+    @Test
+    fun aSlowPreOpenPhaseDoesNotUseUpTheOpenBudget() {
+        val dbFile = tempDir.resolve("slow-pre-open.db").toFile()
+        // Stands in for a slow native-library load or a slow sidecar snapshot (antivirus, huge WAL).
+        Database.preOpenHookForTest = { Thread.sleep(600) }
+
+        val result = Database.init(
+            dbFile = dbFile,
+            policy = InitPolicy(
+                busyTimeoutMs = 200,
+                maxAttempts = 1,
+                backoffMs = emptyList(),
+                totalDeadlineMs = 300
+            ),
+            allowRecovery = false
+        )
+
+        assertIs<DbInitResult.Ready>(
+            result,
+            "the 300 ms open budget was spent in the pre-open phase, so SQLite was never asked to open the file"
+        )
+        assertTrue(Database.isReady)
+    }
+
+    @Test
+    fun aRealLockStillReportsBusyAndAlwaysMakesAtLeastOneAttempt() {
+        val dbFile = tempDir.resolve("locked-after-slow-pre-open.db").toFile()
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { holder ->
+            holder.createStatement().use { it.execute("PRAGMA journal_mode=DELETE") }
+            holder.createStatement().use { it.execute("BEGIN EXCLUSIVE") }
+            Database.preOpenHookForTest = { Thread.sleep(400) }
+            try {
+                val result = Database.init(
+                    dbFile = dbFile,
+                    policy = InitPolicy(
+                        busyTimeoutMs = 20,
+                        maxAttempts = 2,
+                        backoffMs = listOf(0),
+                        totalDeadlineMs = 300
+                    ),
+                    allowRecovery = false
+                )
+
+                val busy = assertIs<DbInitResult.Busy>(result)
+                assertTrue(busy.attempts >= 1, "Busy with 0 attempts means nothing was ever locked")
+            } finally {
+                holder.createStatement().use { it.execute("ROLLBACK") }
+            }
+        }
+    }
+
+    @Test
+    fun phaseTimingsOfTheLastStartupAreRecordedForTelemetry() {
+        val dbFile = tempDir.resolve("phases.db").toFile()
+        Database.preOpenHookForTest = { Thread.sleep(50) }
+
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        val summary = Database.lastStartupPhaseSummary
+        assertTrue("native=" in summary && "snapshot=" in summary && "open=" in summary, summary)
+    }
+
+    // ── F2: a closed database must say it is closed ─────────────────────────────────
+
+    @Test
+    fun readingAfterCloseReportsAClosedDatabaseNotReady() {
+        val dbFile = tempDir.resolve("closed.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+        Database.close()
+
+        val failure = assertNotNull(runCatching { Database.getBlockSchedules() }.exceptionOrNull())
+        val unavailable = assertIs<DatabaseUnavailableException>(failure)
+        assertTrue(unavailable.closed)
+        assertFalse(
+            "unavailable: Ready" in unavailable.message.orEmpty(),
+            "a closed database must not claim to be Ready: ${unavailable.message}"
+        )
+        assertTrue("closed" in unavailable.message.orEmpty().lowercase(), unavailable.message)
+    }
+
+    @Test
+    fun aDatabaseThatWasNeverOpenedIsNotReportedAsClosed() {
+        val failure = assertNotNull(runCatching { Database.getBlockSchedules() }.exceptionOrNull())
+        val unavailable = assertIs<DatabaseUnavailableException>(failure)
+        assertFalse(unavailable.closed)
+    }
+
+    @Test
+    fun settingReadsAfterCloseCarryTheClosedFlag() {
+        val dbFile = tempDir.resolve("closed-settings.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+        Database.close()
+
+        val read = assertIs<Database.SettingRead.Unreadable>(Database.readSetting("always_on_enforcement"))
+        assertTrue(assertIs<DatabaseUnavailableException>(read.cause).closed)
+    }
+
+    @Test
+    fun reopeningAfterCloseClearsTheClosedState() {
+        val dbFile = tempDir.resolve("reopen.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+        Database.close()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        assertEquals(emptyList(), Database.getBlockSchedules())
+    }
+
+    // ── Test hygiene: a reset must not leave the profile folder's log file open (Windows CI) ──
+
+    @Test
+    fun resetForTestReleasesTheSqliteJdbcLogFile() {
+        val dbFile = tempDir.resolve("log-release.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+        val dataDir = tempDir.resolve("profile-home").resolve(".focusflow")
+        val lockBefore = Files.list(dataDir).use { files -> files.anyMatch { it.fileName.toString().endsWith(".lck") } }
+        assertTrue(lockBefore, "precondition: the JUL FileHandler holds sqlite-jdbc-0.log.lck while open")
+
+        Database.resetForTest()
+
+        val lockAfter = Files.list(dataDir).use { files -> files.anyMatch { it.fileName.toString().endsWith(".lck") } }
+        assertFalse(lockAfter, "the log file handler is still open; Windows cannot delete the profile folder")
+    }
+
+    private fun restoreProperty(name: String, value: String?) {
+        if (value == null) System.clearProperty(name) else System.setProperty(name, value)
+    }
+}

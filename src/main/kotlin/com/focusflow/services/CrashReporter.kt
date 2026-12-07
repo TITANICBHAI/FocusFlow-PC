@@ -2,6 +2,7 @@ package com.focusflow.services
 
 import com.focusflow.AppPaths
 import com.focusflow.data.Database
+import com.focusflow.data.DatabaseUnavailableException
 import com.focusflow.enforcement.NuclearMode
 import com.focusflow.enforcement.ProcessMonitor
 import com.focusflow.enforcement.RegistryLockdown
@@ -10,6 +11,17 @@ import java.lang.management.ManagementFactory
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * How bad an uncaught exception is for the process.
+ *
+ * FATAL: the process cannot be trusted to carry on (JVM error, native-library or class loading
+ * failure, or the main thread dying). The enforcement cleanup runs so Windows is not left locked.
+ *
+ * NON_FATAL: anything else, for example an exception inside a dialog's coroutine. The process keeps
+ * running, so protections must stay exactly as they were. It is logged and reported only.
+ */
+internal enum class CrashSeverity { FATAL, NON_FATAL }
 
 /**
  * CrashReporter — production-grade crash & diagnostic logging for FocusFlow.
@@ -91,12 +103,32 @@ object CrashReporter {
     @Volatile private var oomReserve: ByteArray? = ByteArray(1024 * 1024)
 
     /**
-     * Atomic re-entrancy guard.
-     * Ensures only one crash report is ever generated, even if two threads
-     * crash simultaneously (e.g. cascade failure where multiple coroutines
-     * die from the same root cause).
+     * Atomic re-entrancy guard for FATAL reports only.
+     * Ensures the pre-crash cleanup runs once, even if two threads die at the same time
+     * (cascade failure where several coroutines fail from the same root cause).
+     *
+     * It is deliberately NOT consumed by non-fatal exceptions: in v2.0.7 and earlier the first harmless
+     * exception of a process took this latch, which ran the cleanup and then hid every later
+     * crash of that process from the log and from telemetry.
      */
     private val crashHandled = AtomicBoolean(false)
+
+    /** Fingerprints of non-fatal exceptions already reported by this process. */
+    private val nonFatalFingerprints: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Upper bound on distinct non-fatal reports per process, so a loop cannot flood the log. */
+    private const val MAX_NON_FATAL_REPORTS = 25
+
+    /** Replaces the enforcement cleanup in tests, which must not touch real singletons. */
+    @Volatile
+    internal var cleanupActionForTest: (() -> Unit)? = null
+
+    internal fun resetForTest() {
+        crashHandled.set(false)
+        nonFatalFingerprints.clear()
+        oomReserve = ByteArray(1024 * 1024)
+    }
 
     private val productionTelemetrySink = TelemetrySink { payloadJson ->
         DiscordWebhookClient.post(DISCORD_WEBHOOK_URL, payloadJson)
@@ -165,20 +197,54 @@ object CrashReporter {
     }
 
     /**
-     * Manually report a caught-but-fatal throwable.
-     * Use when you catch an exception but cannot meaningfully recover.
+     * Decides whether [throwable] on [thread] is process-fatal.
+     *
+     * The old behaviour treated every uncaught exception as fatal. A Compose coroutine exception
+     * (a PIN dialog, a screen reloading while the app quits) does not end the process, so running
+     * the cleanup for it turned protection off while the app kept running.
+     *
+     * FATAL when anything in the cause chain is a [VirtualMachineError] (out of memory, stack
+     * overflow) or a [LinkageError] (native library or class loading), or when the thread is
+     * "main". The main-thread rule is the conservative direction: if a UI exception ever arrives
+     * there, the old cleanup still runs.
+     */
+    internal fun classify(thread: Thread, throwable: Throwable): CrashSeverity {
+        var cause: Throwable? = throwable
+        var depth = 0
+        while (cause != null && depth++ < MAX_CAUSE_DEPTH) {
+            if (cause is VirtualMachineError || cause is LinkageError) return CrashSeverity.FATAL
+            cause = cause.cause
+        }
+        return if (thread.name == "main") CrashSeverity.FATAL else CrashSeverity.NON_FATAL
+    }
+
+    /** True the first time this process sees [throwable]'s fingerprint, within the per-process cap. */
+    private fun claimNonFatalSlot(throwable: Throwable): Boolean {
+        if (nonFatalFingerprints.size >= MAX_NON_FATAL_REPORTS) return false
+        return nonFatalFingerprints.add(crashFingerprint(throwable))
+    }
+
+    /**
+     * Reports an uncaught throwable.
+     *
+     * Every report is logged locally and sent to telemetry (when consent is granted). Only a
+     * FATAL one runs [safetyCleanup], which switches enforcement off. See [classify].
      */
     fun report(thread: Thread, throwable: Throwable, source: String = "Manual") {
-        // Atomic check — only the first caller wins; all others return immediately.
-        if (!crashHandled.compareAndSet(false, true)) return
-
-        // Free OOM reserve FIRST — before any allocation — so we have heap.
-        oomReserve = null
+        val severity = classify(thread, throwable)
+        if (severity == CrashSeverity.FATAL) {
+            // Atomic check — only the first fatal caller wins; all others return immediately.
+            if (!crashHandled.compareAndSet(false, true)) return
+            // Free OOM reserve FIRST — before any allocation — so we have heap.
+            oomReserve = null
+        } else if (!claimNonFatalSlot(throwable)) {
+            return
+        }
 
         // Send before the handler returns. A daemon worker is not reliable here:
         // once the uncaught-exception handler returns, the JVM may exit before
         // that worker has opened the connection.
-        sendToDiscord(throwable, source)
+        sendToDiscord(throwable, source, severity)
 
         // Re-install AWT handler (AWT clears it after each use)
         try {
@@ -198,7 +264,7 @@ object CrashReporter {
 
             if (logResult !is CrashReportRetention.WriteResult.Duplicate) {
                 // Always emit at least the exception type + message to stderr
-                System.err.println("[FocusFlow] CRASH [$source] ${throwable.javaClass.name}: ${throwable.message}")
+                System.err.println("[FocusFlow] ${severity.name} [$source] ${throwable.javaClass.name}: ${throwable.message}")
                 when (logResult) {
                     is CrashReportRetention.WriteResult.Written ->
                         System.err.println("[FocusFlow] Log: ${logResult.file.absolutePath}")
@@ -208,8 +274,8 @@ object CrashReporter {
                 }
             }
 
-            // Safety cleanup: restore Windows state
-            safetyCleanup()
+            // Safety cleanup: restore Windows state. Only when the process is really failing.
+            if (severity == CrashSeverity.FATAL) runSafetyCleanup()
 
         } catch (handlerEx: Throwable) {
             // ── Double-fault: crash handler itself crashed ────────────────────
@@ -218,7 +284,7 @@ object CrashReporter {
                 System.err.println("[FocusFlow] CRASH HANDLER FAULT: ${handlerEx.javaClass.name}: ${handlerEx.message}")
                 System.err.println("[FocusFlow] Original: ${throwable.javaClass.name}: ${throwable.message}")
                 throwable.printStackTrace(System.err)
-                safetyCleanup()
+                if (severity == CrashSeverity.FATAL) runSafetyCleanup()
             } catch (_: Throwable) {
                 // Absolute last resort — cannot do anything more
             }
@@ -553,6 +619,11 @@ object CrashReporter {
 
     // ── Safety cleanup ─────────────────────────────────────────────────────────
 
+    private fun runSafetyCleanup() {
+        val override = cleanupActionForTest
+        if (override != null) override() else safetyCleanup()
+    }
+
     /**
      * Best-effort pre-crash cleanup.
      * Every call is individually guarded — one failure must not block the others.
@@ -749,6 +820,9 @@ object CrashReporter {
      * dropped from Discord (the local crash log is still written as normal).
      */
     private fun isKnownBenign(t: Throwable): Boolean {
+        // A screen that reads the database after Database.close() (quit, restart, relaunch as
+        // administrator) is expected noise, not a defect worth a telemetry message.
+        if (t is DatabaseUnavailableException && t.closed) return true
         val className = t.javaClass.name
         val topFrames = t.stackTrace.take(10).joinToString("\n") { it.toString() }
 
@@ -867,7 +941,11 @@ object CrashReporter {
      * • All exceptions are swallowed — telemetry must never interfere with local
      *   crash handling or JVM exit.
      */
-    internal fun sendToDiscord(throwable: Throwable, source: String) {
+    internal fun sendToDiscord(
+        throwable: Throwable,
+        source: String,
+        severity: CrashSeverity = CrashSeverity.FATAL
+    ) {
         val sink = selectedTelemetrySink()
         if (sink === NoopTelemetrySink) return
         if (!TelemetryConsent.isGranted()) return
@@ -888,12 +966,15 @@ object CrashReporter {
                 val javaVer = prop("java.version").jsonEscaped()
                 val fingerprint = crashFingerprint(throwable).jsonEscaped()
 
+                val title = if (severity == CrashSeverity.FATAL) "⚠️ Production Crash" else "🟡 Non-fatal Uncaught Exception"
+                val color = if (severity == CrashSeverity.FATAL) 16711680 else 16766720
+
                 val payload = """
                     {
                       "username": "FocusFlow Telemetry",
                       "embeds": [{
-                        "title": "⚠️ Production Crash — v$appVersion",
-                        "color": 16711680,
+                        "title": "$title — v$appVersion",
+                        "color": $color,
                         "fields": [
                           { "name": "Exception",    "value": "$safeClass",        "inline": false },
                           { "name": "Message",      "value": "$safeMsg",          "inline": false },

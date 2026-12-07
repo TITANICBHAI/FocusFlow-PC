@@ -1782,20 +1782,29 @@ private fun SessionPinChangeDialog(onDismiss: () -> Unit, onChanged: () -> Unit)
                                         error = PinPolicy.SETTINGS_READ_ERROR
                                 }
                             } else {
+                                // Read the typed values ONCE. newPin and confirmPin are Compose
+                                // state: re-reading newPin inside withContext(IO) after the check
+                                // could see a different value (v2.0.7 crash of 2026-11-30).
+                                val pin = newPin
+                                val confirm = confirmPin
                                 when {
-                                    newPin.length < PinPolicy.MIN_LENGTH ->
+                                    pin.length < PinPolicy.MIN_LENGTH ->
                                         error = "PIN must be at least ${PinPolicy.MIN_LENGTH} characters."
-                                    newPin.length > PinPolicy.MAX_LENGTH ->
+                                    pin.length > PinPolicy.MAX_LENGTH ->
                                         error = "PIN must be at most ${PinPolicy.MAX_LENGTH} characters."
-                                    newPin != confirmPin -> error = "PINs do not match."
+                                    pin != confirm -> error = "PINs do not match."
                                     else -> {
-                                        withContext(Dispatchers.IO) { SessionPin.set(newPin) }
+                                        withContext(Dispatchers.IO) { SessionPin.set(pin) }
                                         onChanged()
                                     }
                                 }
                             }
                         } catch (failure: SettingWriteException) {
                             error = PinPolicy.SETTINGS_WRITE_ERROR
+                        } catch (failure: IllegalArgumentException) {
+                            // Last-line invariant of SessionPin.set: a rejected PIN is an inline
+                            // message, never an uncaught exception.
+                            error = "PIN must be ${PinPolicy.MIN_LENGTH}–${PinPolicy.MAX_LENGTH} characters."
                         }
                     }
                 },
@@ -1938,14 +1947,19 @@ fun GlobalPinManageDialog(
                                         withContext(Dispatchers.IO) { GlobalPin.resetWithoutPin() }
                                         onChanged()
                                     } else {
+                                        // Read the typed values ONCE. newPin and confirmPin are Compose
+                                        // state: re-reading newPin inside withContext(IO) after the
+                                        // check could see a different value (v2.0.7 crash of 2026-11-30).
+                                        val pin = newPin
+                                        val confirm = confirmPin
                                         when {
-                                            newPin.length < PinPolicy.MIN_LENGTH ->
+                                            pin.length < PinPolicy.MIN_LENGTH ->
                                                 error = "PIN must be at least ${PinPolicy.MIN_LENGTH} characters."
-                                            newPin.length > PinPolicy.MAX_LENGTH ->
+                                            pin.length > PinPolicy.MAX_LENGTH ->
                                                 error = "PIN must be at most ${PinPolicy.MAX_LENGTH} characters."
-                                            newPin != confirmPin -> error = "PINs do not match."
+                                            pin != confirm -> error = "PINs do not match."
                                             else -> {
-                                                withContext(Dispatchers.IO) { GlobalPin.set(newPin) }
+                                                withContext(Dispatchers.IO) { GlobalPin.set(pin) }
                                                 onChanged()
                                             }
                                         }
@@ -1954,6 +1968,10 @@ fun GlobalPinManageDialog(
                             }
                         } catch (failure: SettingWriteException) {
                             error = PinPolicy.SETTINGS_WRITE_ERROR
+                        } catch (failure: IllegalArgumentException) {
+                            // Last-line invariant of GlobalPin.set: a rejected PIN is an inline
+                            // message, never an uncaught exception.
+                            error = "PIN must be ${PinPolicy.MIN_LENGTH}–${PinPolicy.MAX_LENGTH} characters."
                         }
                     }
                 },

@@ -25,6 +25,42 @@ sealed interface InstanceAcquireResult {
 }
 
 /**
+ * Why [InstanceAcquireResult.HolderUnresponsive] was returned.
+ *
+ * In v2.0.7 and earlier that result covered at least six different situations, three of which have no other
+ * process at all (the lock folder or file could not be created or opened, or this process won the
+ * lock and then failed to open its own handoff port). The telemetry always said "a previous process
+ * held the lock but did not respond", so the four field reports could not be told apart.
+ */
+enum class InstanceFailureReason {
+    /** The lock folder could not be created. No other process is involved. */
+    LOCK_DIR_FAILED,
+    /** The lock file could not be opened (permissions, antivirus, sharing violation). No other process is involved. */
+    LOCK_FILE_OPEN_FAILED,
+    /** This process won the lock but could not open its loopback handoff port. */
+    SERVER_BIND_FAILED,
+    /** This process won the lock but could not write the port file. */
+    PORT_FILE_WRITE_FAILED,
+    /** The lock is held and this launch is the elevation handoff child, which waits instead of asking to show. */
+    HANDOFF_WAIT,
+    /** The lock is held but there is no port file: the holder is still starting, or died without cleaning up. */
+    PORT_FILE_MISSING,
+    /** The lock is held and the port file does not contain a port number. */
+    PORT_FILE_INVALID,
+    /** The lock is held and nothing accepted the connection: stale port file, or a holder whose handoff thread died. */
+    CONNECT_FAILED,
+    /** The connection was accepted but no reply arrived in time: a frozen or starved holder. */
+    NO_REPLY,
+    /** The holder replied with something other than the expected acknowledgement. */
+    BAD_REPLY
+}
+
+/** The last reason recorded by [SingleInstanceGuard.acquire]. [exceptionClass] is a class name only: messages can contain paths. */
+data class InstanceFailure(val reason: InstanceFailureReason, val exceptionClass: String? = null) {
+    val summary: String get() = if (exceptionClass == null) reason.name else "${reason.name} ($exceptionClass)"
+}
+
+/**
  * Holds a per-user file lock for the process lifetime and offers a local-only
  * SHOW handoff to launches that find an existing holder.
  */
@@ -57,6 +93,12 @@ object SingleInstanceGuard {
                         }
                     } catch (_: Exception) {
                         if (!closed.get()) Thread.sleep(SERVER_RETRY_MS)
+                    } catch (error: Error) {
+                        // A LinkageError or similar must not silently end the handoff thread while
+                        // the process keeps the lock: every later launch would report an
+                        // unresponsive holder. A VirtualMachineError is not recoverable here.
+                        if (error is VirtualMachineError) throw error
+                        if (!closed.get()) Thread.sleep(SERVER_RETRY_MS)
                     }
                 }
             }, "FocusFlow-Instance-Handoff").apply {
@@ -78,19 +120,37 @@ object SingleInstanceGuard {
         }
     }
 
+    /** Why the most recent [acquire] returned HolderUnresponsive; null after a successful acquire or AlreadyRunning. */
+    @Volatile
+    var lastFailure: InstanceFailure? = null
+        private set
+
+    private fun unresponsive(reason: InstanceFailureReason, cause: Throwable? = null): InstanceAcquireResult {
+        lastFailure = InstanceFailure(reason, cause?.javaClass?.simpleName)
+        return InstanceAcquireResult.HolderUnresponsive
+    }
+
+    /**
+     * @param handshakeAttempts how many times to try the SHOW handshake when the lock is held. The
+     * holder takes the lock first and publishes its port a moment later, so a launch in that window
+     * used to be reported as an unresponsive holder. Retrying briefly closes the window.
+     */
     fun acquire(
         lockFile: File = defaultLockFile(),
         requestShowIfHeld: Boolean = true,
+        handshakeAttempts: Int = DEFAULT_HANDSHAKE_ATTEMPTS,
         onShow: () -> Unit = {}
     ): InstanceAcquireResult {
+        lastFailure = null
         val parent = lockFile.absoluteFile.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            return InstanceAcquireResult.HolderUnresponsive
+            return unresponsive(InstanceFailureReason.LOCK_DIR_FAILED)
         }
 
         var channel: FileChannel? = null
         var lock: FileLock? = null
         var server: ServerSocket? = null
+        var stage = InstanceFailureReason.LOCK_FILE_OPEN_FAILED
         try {
             channel = FileChannel.open(
                 lockFile.toPath(),
@@ -105,45 +165,74 @@ object SingleInstanceGuard {
 
             if (lock == null) {
                 channel.close()
-                if (!requestShowIfHeld) return InstanceAcquireResult.HolderUnresponsive
-                return if (requestShow(portFileFor(lockFile))) {
+                if (!requestShowIfHeld) return unresponsive(InstanceFailureReason.HANDOFF_WAIT)
+                val failure = requestShowWithRetry(portFileFor(lockFile), handshakeAttempts.coerceAtLeast(1))
+                return if (failure == null) {
                     InstanceAcquireResult.AlreadyRunning
                 } else {
-                    InstanceAcquireResult.HolderUnresponsive
+                    unresponsive(failure)
                 }
             }
 
+            stage = InstanceFailureReason.SERVER_BIND_FAILED
             server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
             val portFile = portFileFor(lockFile)
             val portFileContents = server.localPort.toString()
+            stage = InstanceFailureReason.PORT_FILE_WRITE_FAILED
             writePortFile(portFile, portFileContents)
 
             val handle = Handle(channel, lock, server, portFile, portFileContents, onShow)
             handle.serve()
             return InstanceAcquireResult.Acquired(handle)
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             runCatching { server?.close() }
             runCatching { lock?.release() }
             runCatching { channel?.close() }
-            return InstanceAcquireResult.HolderUnresponsive
+            return unresponsive(stage, failure)
         }
     }
 
-    private fun requestShow(portFile: File): Boolean {
-        val port = runCatching { portFile.readText().trim().toInt() }.getOrNull() ?: return false
-        return runCatching {
+    /** Null when the holder acknowledged SHOW; otherwise the reason of the last failed attempt. */
+    private fun requestShowWithRetry(portFile: File, attempts: Int): InstanceFailureReason? {
+        var last: InstanceFailureReason? = null
+        repeat(attempts) { attempt ->
+            last = requestShow(portFile)
+            if (last == null) return null
+            // A reply that arrived but was wrong, or a frozen holder, will not improve in 250 ms.
+            if (last == InstanceFailureReason.BAD_REPLY) return last
+            if (attempt < attempts - 1) Thread.sleep(HANDSHAKE_RETRY_DELAY_MS)
+        }
+        return last
+    }
+
+    private fun requestShow(portFile: File): InstanceFailureReason? {
+        val text = try {
+            portFile.readText().trim()
+        } catch (_: Exception) {
+            return InstanceFailureReason.PORT_FILE_MISSING
+        }
+        val port = text.toIntOrNull() ?: return InstanceFailureReason.PORT_FILE_INVALID
+        return try {
             Socket().use { socket ->
-                socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), HANDOFF_TIMEOUT_MS)
+                try {
+                    socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), HANDOFF_TIMEOUT_MS)
+                } catch (_: Exception) {
+                    return InstanceFailureReason.CONNECT_FAILED
+                }
                 socket.soTimeout = HANDOFF_TIMEOUT_MS
                 BufferedWriter(OutputStreamWriter(socket.getOutputStream())).use { writer ->
                     writer.write(SHOW_COMMAND)
                     writer.newLine()
                     writer.flush()
                     val response = BufferedReader(InputStreamReader(socket.getInputStream())).readLine()
-                    response == SHOW_ACK
+                    if (response == SHOW_ACK) null else InstanceFailureReason.BAD_REPLY
                 }
             }
-        }.getOrDefault(false)
+        } catch (_: java.net.SocketTimeoutException) {
+            InstanceFailureReason.NO_REPLY
+        } catch (_: Exception) {
+            InstanceFailureReason.NO_REPLY
+        }
     }
 
     private fun writePortFile(file: File, contents: String) {
@@ -177,4 +266,6 @@ object SingleInstanceGuard {
     private const val SHOW_ACK = "OK"
     private const val HANDOFF_TIMEOUT_MS = 1_000
     private const val SERVER_RETRY_MS = 50L
+    private const val DEFAULT_HANDSHAKE_ATTEMPTS = 4
+    private const val HANDSHAKE_RETRY_DELAY_MS = 250L
 }

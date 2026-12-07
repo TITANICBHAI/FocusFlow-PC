@@ -129,6 +129,9 @@ internal object NativeSqlite {
         // JNI libraries cannot be unloaded from a JVM. Keep a successful
         // process-level load cached across database test/profile resets.
         testHooksForTest = null
+        // The JUL file handler keeps a log file in the profile folder open; release it so a test can
+        // delete that folder on Windows. The next ensureLoaded() installs a fresh one.
+        SqliteJdbcLogCapture.releaseFileHandlerForTest()
     }
 
     private fun readNativeResource(): NativeSqliteResource {
