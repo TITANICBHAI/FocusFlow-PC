@@ -51,7 +51,6 @@ internal val CHANGELOG = listOf(
             "IMP" to "Every different crash is now reported, and reports include more detail to help us fix problems faster",
             "UPD" to "Windows-specific behavior still needs hands-on verification"
         )
-        )
     ),
     ChangelogEntry(
         version    = "2.0.7",
