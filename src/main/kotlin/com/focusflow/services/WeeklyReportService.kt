@@ -160,14 +160,15 @@ object WeeklyReportService {
         val streak    = Database.getCurrentStreak()
         val breakdown = Database.getTemptationBreakdownInRange(weekStart.toString(), weekEnd.toString())
 
-        // Only completed sessions count toward minutes and session totals —
-        // consistent with the daily stats screen and the updateDailyFocusMinutes logic.
+        // Minutes count every session that logged time, completed or stopped early, so this report
+        // agrees with the dashboard and the daily stats. The session count stays "completed sessions".
         val completed = sessions.filter { it.completed }
-        val totalMinutes = completed.sumOf { it.actualMinutes.toLong() }
+        val withTime = sessions.filter { it.actualMinutes > 0 }
+        val totalMinutes = withTime.sumOf { it.actualMinutes.toLong() }
 
-        // Count only days that had at least one completed session — avoids artificially low averages
-        val activeDays = completed.map { it.startTime.toLocalDate() }.toSet().size.coerceAtLeast(1)
-        val avgDailyMinutes = if (completed.isEmpty()) 0L else totalMinutes / activeDays
+        // Count only days that logged focus time, so empty days do not lower the average.
+        val activeDays = withTime.map { it.startTime.toLocalDate() }.toSet().size.coerceAtLeast(1)
+        val avgDailyMinutes = if (withTime.isEmpty()) 0L else totalMinutes / activeDays
 
         return WeeklyReport(
             weekLabel         = weekLabel,

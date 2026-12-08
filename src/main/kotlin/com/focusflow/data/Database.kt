@@ -141,15 +141,15 @@ object Database {
     private const val SLOW_PRE_OPEN_LOG_MS = 2_000L
 
     internal const val UPDATE_DAILY_FOCUS_MINUTES_SQL =
-        "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND completed = 1 AND actual_minutes > 0"
+        "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND actual_minutes > 0"
     internal const val SESSIONS_IN_DATE_RANGE_SQL =
         "SELECT * FROM focus_sessions WHERE start_time >= ? AND start_time < ? ORDER BY start_time DESC"
     internal const val TOTAL_FOCUS_MINUTES_TODAY_SQL =
         "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND actual_minutes > 0"
     internal const val FOCUS_MINUTES_BY_DAY_SQL =
-        "SELECT substr(start_time, 1, 10) AS day, COALESCE(SUM(actual_minutes), 0) AS mins, COUNT(*) AS cnt FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND completed = 1 GROUP BY substr(start_time, 1, 10)"
+        "SELECT substr(start_time, 1, 10) AS day, COALESCE(SUM(CASE WHEN actual_minutes > 0 THEN actual_minutes ELSE 0 END), 0) AS mins, COALESCE(SUM(CASE WHEN completed = 1 THEN 1 ELSE 0 END), 0) AS cnt FROM focus_sessions WHERE start_time >= ? AND start_time < ? GROUP BY substr(start_time, 1, 10)"
     internal const val RECENT_DAY_COMPLETIONS_SQL =
-        "SELECT date, completed_count, total_count, focus_minutes FROM daily_completions WHERE date >= ? AND date < ? ORDER BY date ASC"
+        "SELECT date, completed_count, total_count, COALESCE((SELECT SUM(s.actual_minutes) FROM focus_sessions s WHERE s.actual_minutes > 0 AND s.start_time >= daily_completions.date AND s.start_time < date(daily_completions.date, '+1 day')), 0) AS focus_minutes FROM daily_completions WHERE date >= ? AND date < ? ORDER BY date ASC"
     internal const val SESSIONS_IN_RANGE_SQL =
         "SELECT * FROM focus_sessions WHERE start_time >= ? AND start_time < ? ORDER BY start_time ASC"
     internal const val COMPLETED_TASKS_IN_RANGE_SQL =
@@ -1369,7 +1369,7 @@ object Database {
     @Synchronized fun updateDailyFocusMinutes(date: LocalDate) {
         val key = date.format(dateFmt)
         val endExclusive = date.plusDays(1).format(dateFmt)
-        // Recalculate the daily total from all completed sessions rather than
+        // Recalculate the daily total from all sessions that logged time (completed or stopped early) rather than
         // incrementing. Incrementing causes double-counting when insertSession is
         // called more than once for the same session (e.g. on re-save / retry).
         // The `minutes` parameter was removed: it was declared and passed by the
@@ -1646,7 +1646,8 @@ object Database {
                 ps.setString(10, session.notes)
                 ps.executeUpdate()
             }
-            if (session.completed && session.actualMinutes > 0) {
+            // Every session that logged time counts, completed or stopped early.
+            if (session.actualMinutes > 0) {
                 updateDailyFocusMinutes(session.startTime.toLocalDate())
             }
         }
@@ -1691,7 +1692,7 @@ object Database {
     @Synchronized fun getAllTimeFocusMinutes(): Int {
         return connection.createStatement().use { statement ->
             statement.executeQuery(
-                "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE completed = 1"
+                "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE actual_minutes > 0"
             ).use { if (it.next()) it.getInt(1) else 0 }
         }
     }

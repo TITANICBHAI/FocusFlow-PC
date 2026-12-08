@@ -209,6 +209,44 @@ class DayQueriesTest {
     }
 
     @Test
+    fun incompleteSessionsCountTowardEveryFocusMinuteTotal() {
+        val today = LocalDate.now()
+        fun save(id: String, minutes: Int, completed: Boolean, hour: Int) = Database.insertSession(
+            com.focusflow.data.models.FocusSession(
+                id = id, taskId = null, taskName = "t",
+                startTime = today.atTime(hour, 0), endTime = today.atTime(hour, minutes.coerceAtMost(59)),
+                plannedMinutes = 25, actualMinutes = minutes,
+                completed = completed, interrupted = !completed
+            )
+        )
+        save("done", 20, completed = true, hour = 9)
+        save("stopped-early", 10, completed = false, hour = 11)
+        save("under-a-minute", 0, completed = false, hour = 13)
+
+        assertEquals(30, Database.getTotalFocusMinutesToday(), "dashboard 'today'")
+        val todayBar = Database.getFocusMinutesByDay(1).single()
+        assertEquals(30, todayBar.totalMinutes, "weekly chart must agree with the dashboard")
+        assertEquals(1, todayBar.sessionsCount, "sessions are still counted as completed sessions")
+        assertEquals(30, Database.getAllTimeFocusMinutes(), "profile / stats all-time minutes")
+        assertEquals(1, Database.getAllTimeFocusSessions())
+        assertEquals(30, storedDailyFocusMinutes(today), "stored daily total after saving a stopped-early session")
+        assertEquals(30, Database.getRecentDayCompletions(1).single().focusMinutes, "84-day heatmap")
+    }
+
+    @Test
+    fun anEarlyStoppedSessionOnItsOwnStillCreatesTheDayInTheHeatmapData() {
+        val today = LocalDate.now()
+        Database.insertSession(
+            com.focusflow.data.models.FocusSession(
+                id = "only-incomplete", taskId = null, taskName = "t",
+                startTime = today.atTime(9, 0), endTime = today.atTime(9, 12),
+                plannedMinutes = 25, actualMinutes = 12, completed = false, interrupted = true
+            )
+        )
+        assertEquals(12, Database.getRecentDayCompletions(1).single().focusMinutes)
+    }
+
+    @Test
     fun f20dTotalFocusMinutesIsZeroForAnEmptySessionTable() {
         assertEquals(0, Database.getTotalFocusMinutesToday())
     }
@@ -387,14 +425,15 @@ class DayQueriesTest {
 
     private fun legacyDailyCompletedMinutes(date: LocalDate): Int =
         legacyInt(
-            "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE DATE(start_time) = ? AND completed = 1 AND actual_minutes > 0",
+            "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE DATE(start_time) = ? AND actual_minutes > 0",
             date.toString()
         )
 
     private fun legacyFocusMinutesByDay(date: LocalDate): Pair<Int, Int> =
         withWritableDatabase { connection ->
             connection.prepareStatement(
-                "SELECT COALESCE(SUM(actual_minutes), 0), COUNT(*) FROM focus_sessions WHERE DATE(start_time) = ? AND completed = 1"
+                "SELECT COALESCE(SUM(CASE WHEN actual_minutes > 0 THEN actual_minutes ELSE 0 END), 0), " +
+                    "COALESCE(SUM(CASE WHEN completed = 1 THEN 1 ELSE 0 END), 0) FROM focus_sessions WHERE DATE(start_time) = ?"
             ).use { statement ->
                 statement.setString(1, date.toString())
                 statement.executeQuery().use { resultSet ->
@@ -406,9 +445,12 @@ class DayQueriesTest {
     private fun legacyDayCompletion(date: LocalDate): DayCompletionStats =
         withWritableDatabase { connection ->
             connection.prepareStatement(
-                "SELECT completed_count, total_count, focus_minutes FROM daily_completions WHERE date = ?"
+                "SELECT completed_count, total_count, " +
+                    "COALESCE((SELECT SUM(actual_minutes) FROM focus_sessions WHERE actual_minutes > 0 AND DATE(start_time) = ?), 0) AS focus_minutes " +
+                    "FROM daily_completions WHERE date = ?"
             ).use { statement ->
                 statement.setString(1, date.toString())
+                statement.setString(2, date.toString())
                 statement.executeQuery().use { resultSet ->
                     if (resultSet.next()) {
                         DayCompletionStats(

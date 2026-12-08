@@ -43,6 +43,8 @@ internal val CHANGELOG = listOf(
             "SEC" to "A copy of an app placed in another folder can no longer pick up a network block meant for the real app. When an app updates into a new folder, its block follows within 10 minutes",
             "FIX" to "FocusFlow no longer freezes when a Windows tool it uses stops responding",
             "FIX" to "A small background error no longer turns off Nuclear Mode, Always-On or your Focus session. Protection is only cleaned up when FocusFlow is really crashing",
+            "FIX" to "If FocusFlow crashes, Nuclear Mode is released so your PC stays usable, but it is no longer forgotten. It comes back on at the next start. Before, a crash switched it off for good without asking for your PIN",
+            "FIX" to "Focus time now includes sessions you stopped early everywhere: Dashboard, weekly chart, Stats, Profile, the activity heatmap and the weekly report. Before, only some of them counted early-stopped sessions",
             "FIX" to "Setting a Session, Global or Nuclear PIN no longer crashes FocusFlow when the PIN is rejected. You now see a message instead",
             "FIX" to "The Block Defense screen no longer crashes while FocusFlow is closing, and no longer shows everything as OFF",
             "FIX" to "A slow start (for example while antivirus scans FocusFlow) no longer wrongly says your data is locked",
