@@ -536,6 +536,23 @@ object NuclearMode {
     }
 
     /**
+     * Crash path: release the machine, but do not forget the person's Nuclear Mode setting.
+     *
+     * [disable] is the person turning the protection off, so it also writes `nuclear_mode=false`.
+     * A crash is not that: the monitor, hardening and firewall lock are removed so Windows is usable,
+     * the remembered setting is left as it was (and frozen so nothing in this dying process can
+     * overwrite it), and the next start puts Nuclear Mode back from it. Bypasses neither the Nuclear
+     * PIN nor the cool-off, because the setting is never changed.
+     */
+    fun stopForCrash() {
+        synchronized(lifecycleLock) {
+            persistFrozen = true
+            publish(holds.clearAll())
+        }
+        stopEnforcement()
+    }
+
+    /**
      * Stop this process's monitor for an administrator handoff without clearing
      * the persisted manual setting or firewall rules. The elevated child resumes the
      * manual hold from the database; a Focus Launcher session is not carried over (it

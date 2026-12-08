@@ -31,10 +31,34 @@ internal data class ChangelogEntry(
 
 internal val CHANGELOG = listOf(
     ChangelogEntry(
-        version    = "2.0.7",
-        date       = "November 2026",
+        version    = "2.0.8",
+        date       = "December 2026",
         badge      = "RELEASED",
         badgeColor = Success,
+        changes    = listOf(
+            "FIX" to "Nuclear Mode no longer closes FocusFlow's own background windows, so it can no longer cut off its own network lock. Your own PowerShell and Command Prompt are still closed",
+            "FIX" to "Blocking PowerShell as an app no longer breaks FocusFlow's own Network Shield and VPN Shield",
+            "FIX" to "Ending a Focus session now removes only that session's network blocks. Nuclear Mode's blocks and the ones you set yourself stay on",
+            "FIX" to "Network Shield and VPN Shield no longer show \"blocked\" when Windows Firewall has no rule for it",
+            "SEC" to "A copy of an app placed in another folder can no longer pick up a network block meant for the real app. When an app updates into a new folder, its block follows within 10 minutes",
+            "FIX" to "FocusFlow no longer freezes when a Windows tool it uses stops responding",
+            "FIX" to "A small background error no longer turns off Nuclear Mode, Always-On or your Focus session. Protection is only cleaned up when FocusFlow is really crashing",
+            "FIX" to "If FocusFlow crashes, Nuclear Mode is released so your PC stays usable, but it is no longer forgotten. It comes back on at the next start. Before, a crash switched it off for good without asking for your PIN",
+            "FIX" to "Focus time now includes sessions you stopped early everywhere: Dashboard, weekly chart, Stats, Profile, the activity heatmap and the weekly report. Before, only some of them counted early-stopped sessions",
+            "FIX" to "Setting a Session, Global or Nuclear PIN no longer crashes FocusFlow when the PIN is rejected. You now see a message instead",
+            "FIX" to "The Block Defense screen no longer crashes while FocusFlow is closing, and no longer shows everything as OFF",
+            "FIX" to "A slow start (for example while antivirus scans FocusFlow) no longer wrongly says your data is locked",
+            "FIX" to "Opening FocusFlow twice in quick succession no longer reports a stuck earlier copy",
+            "FIX" to "Quitting FocusFlow now always finishes cleanly, so the next start is not blocked by a leftover copy",
+            "IMP" to "Every different crash is now reported, and reports include more detail to help us fix problems faster",
+            "UPD" to "Windows-specific behavior still needs hands-on verification"
+        )
+    ),
+    ChangelogEntry(
+        version    = "2.0.7",
+        date       = "November 2026",
+        badge      = "FIX",
+        badgeColor = Error,
         changes    = listOf(
             "FIX" to "Focus Launcher: if starting an app fails, FocusFlow now automatically tries other ways to start it with your normal (non-administrator) rights before giving up. A way is only remembered once the app has actually opened. An app that ends up with administrator rights, or whose rights can't be checked, is not brought forward",
             "IMP" to "Focus Launcher: when Windows refuses to start an app, the log now records the facts needed to find out why (sessions, token type, required privilege, Secondary Logon service)",
