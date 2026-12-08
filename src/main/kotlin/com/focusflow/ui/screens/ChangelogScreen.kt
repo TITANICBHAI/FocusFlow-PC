@@ -36,23 +36,21 @@ internal val CHANGELOG = listOf(
         badge      = "RELEASED",
         badgeColor = Success,
         changes    = listOf(
-            "FIX" to "Nuclear Mode no longer ends FocusFlow's own helper windows. It used to end every PowerShell by name, which could stop the very command that applies Nuclear Mode's own network lock, or a Watchdog run. Your own PowerShell, Command Prompt and other escape tools are still closed",
-            "SEC" to "FocusFlow's own helpers are now recognised by identity (the exact process, when it started and which program it is), not by name. A copy of cmd.exe or PowerShell placed in another folder cannot pass as a FocusFlow helper",
-            "FIX" to "Blocking powershell.exe (or another tool FocusFlow itself uses) as an app no longer ends FocusFlow's own helper that runs the firewall. Only your own copies are closed",
-            "FIX" to "VPN Shield and Network Shield: ending a Focus session now removes only the firewall rules that session added. Nuclear Mode's rules and the rules you made yourself (App Blocker and VPN screens) stay in place. Before, session end deleted all of them while the screen still showed them as on",
-            "FIX" to "Network Shield and VPN Shield rule state can no longer get out of step with the Windows Firewall, for example showing \"blocked\" when no rule exists",
-            "SEC" to "A firewall rule is now checked against the program it really points to, not only by name. A copy of an app's name in another folder can no longer receive the rule, and when an app updates into a new folder its rule is re-applied within 10 minutes",
-            "FIX" to "System tools FocusFlow starts (scheduled-task, network lookup and settings tools) now have time limits, so one that hangs can no longer freeze the part of FocusFlow waiting for it. They are started from their full Windows folder path",
-            "FIX" to "A harmless error in one background task no longer switches off Nuclear Mode, Always-On and your focus session. Protection is only cleaned up when FocusFlow is really going down (its main thread fails, it runs out of memory, or a program component cannot load). Other errors are reported as \"non-fatal\", and a repeated one is not reported again and again",
-            "FIX" to "Every different crash is now reported. Before, the first crash report blocked all later ones",
-            "FIX" to "Setting the Session PIN, Global PIN or Nuclear PIN: the PIN you typed is now checked and saved as one value. If it is rejected, an inline message appears instead of FocusFlow crashing",
-            "FIX" to "Block Defense screen: no longer crashes when FocusFlow is closing or restarting, and it keeps showing your settings instead of repainting everything as OFF",
-            "FIX" to "Start-up: a slow first start (for example antivirus scanning FocusFlow's files) is no longer reported as \"database locked after 0 attempts\". The 35-second open limit now starts when the first open attempt starts, and an open attempt is always made",
-            "FIX" to "Starting FocusFlow twice: a second start that comes while the first is still starting up now waits briefly and finds it, instead of reporting a stuck previous instance",
-            "FIX" to "Quitting FocusFlow: one failing step can no longer stop the rest. The database is always closed, the start-up lock released and the app exited, so the next start is not blocked by a leftover instance",
-            "IMP" to "Diagnostic reports now say why the single-instance check failed and how long each start-up phase took, so the next report can be diagnosed",
-            "IMP" to "Automated tests now run on Windows in GitHub. About 130 tests that failed there only because of the test setup (an open log file and made-up program paths) were fixed. The app itself is unchanged by this",
-            "UPD" to "These fixes are covered by automated tests that pass on Windows, but the enforcement fixes (Nuclear Mode, firewall rules, helper recognition) still need hands-on verification on a real Windows PC"
+            "FIX" to "Nuclear Mode no longer closes FocusFlow's own background windows, so it can no longer cut off its own network lock. Your own PowerShell and Command Prompt are still closed",
+            "FIX" to "Blocking PowerShell as an app no longer breaks FocusFlow's own Network Shield and VPN Shield",
+            "FIX" to "Ending a Focus session now removes only that session's network blocks. Nuclear Mode's blocks and the ones you set yourself stay on",
+            "FIX" to "Network Shield and VPN Shield no longer show \"blocked\" when Windows Firewall has no rule for it",
+            "SEC" to "A copy of an app placed in another folder can no longer pick up a network block meant for the real app. When an app updates into a new folder, its block follows within 10 minutes",
+            "FIX" to "FocusFlow no longer freezes when a Windows tool it uses stops responding",
+            "FIX" to "A small background error no longer turns off Nuclear Mode, Always-On or your Focus session. Protection is only cleaned up when FocusFlow is really crashing",
+            "FIX" to "Setting a Session, Global or Nuclear PIN no longer crashes FocusFlow when the PIN is rejected. You now see a message instead",
+            "FIX" to "The Block Defense screen no longer crashes while FocusFlow is closing, and no longer shows everything as OFF",
+            "FIX" to "A slow start (for example while antivirus scans FocusFlow) no longer wrongly says your data is locked",
+            "FIX" to "Opening FocusFlow twice in quick succession no longer reports a stuck earlier copy",
+            "FIX" to "Quitting FocusFlow now always finishes cleanly, so the next start is not blocked by a leftover copy",
+            "IMP" to "Every different crash is now reported, and reports include more detail to help us fix problems faster",
+            "UPD" to "Windows-specific behavior still needs hands-on verification"
+        )
         )
     ),
     ChangelogEntry(
