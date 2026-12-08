@@ -79,7 +79,10 @@ class NuclearModeCrashStopTest {
     fun theCrashCleanupNoLongerCallsTheForgettingDisable() {
         val source = File("src/main/kotlin/com/focusflow/services/CrashReporter.kt").readText()
         val start = source.indexOf("private fun safetyCleanup()")
-        val body = source.substring(start, source.indexOf("\n    }\n", start))
+        // Slice up to the next section; do not rely on line endings (the Windows checkout uses CRLF).
+        val end = source.indexOf("Public utilities", start)
+        assertTrue(start in 0 until end, "could not locate safetyCleanup()")
+        val body = source.substring(start, end)
         assertFalse("NuclearMode.disable(" in body, "safetyCleanup must not forget the person's Nuclear Mode setting")
         assertTrue("NuclearMode.stopForCrash()" in body)
     }
