@@ -163,6 +163,12 @@ jobs:
 
           ---
 
+          ## 💖 Support FocusFlow
+
+          FocusFlow is free and privacy-first. If it helps you stay focused, you can support its development on [**GitHub Sponsors**](https://github.com/sponsors/TITANICBHAI).
+
+          ---
+
           <sub>
           Built from commit <code>${{ github.sha }}</code> &nbsp;·&nbsp;
           <a href="https://github.com/${{ github.repository }}/blob/main/src/main/kotlin/com/focusflow/ui/screens/ChangelogScreen.kt">Full changelog in source</a>

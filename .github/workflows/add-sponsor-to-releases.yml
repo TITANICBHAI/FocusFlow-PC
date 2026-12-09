@@ -1,0 +1,73 @@
+name: Add sponsor link to existing releases
+
+# One-time helper. Adds the "Support FocusFlow" block (GitHub Sponsors link) to the notes of the
+# existing version releases (v1.1.6 ... latest) so they do not have to be deleted and re-published.
+#  - Run it from the Actions tab. "dry_run" defaults to true: it only logs what it would change.
+#  - Only tags that look like v<number> are touched (the build-NNN CI releases are skipped).
+#  - A release that already links to the sponsor page is skipped, so running it twice is harmless.
+#  - Original notes are uploaded as the "release-notes-backup" artifact before anything is changed.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (only log, change nothing)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  add-sponsor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update release notes
+        uses: actions/github-script@v7
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          script: |
+            const fs = require('fs');
+            const dryRun = process.env.DRY_RUN !== 'false';
+            const SPONSOR_URL = 'https://github.com/sponsors/TITANICBHAI';
+            const BLOCK =
+              '## 💖 Support FocusFlow\n\n' +
+              'FocusFlow is free and privacy-first. If it helps you stay focused, you can support its development on ' +
+              `[**GitHub Sponsors**](${SPONSOR_URL}).\n\n---\n\n`;
+
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner: context.repo.owner, repo: context.repo.repo, per_page: 100
+            });
+            const targets = releases.filter(r => /^v\d/.test(r.tag_name));
+            fs.mkdirSync('backup', { recursive: true });
+            for (const r of targets) {
+              fs.writeFileSync(`backup/${r.tag_name}.md`, r.body || '');
+            }
+
+            let changed = 0;
+            for (const r of targets) {
+              const body = r.body || '';
+              if (body.includes(SPONSOR_URL)) { console.log(`${r.tag_name}: already has the sponsor link, skipped`); continue; }
+              const i = body.lastIndexOf('<sub>');
+              const updated = i !== -1
+                ? body.slice(0, i) + BLOCK + body.slice(i)
+                : body.replace(/\n+$/, '') + '\n\n---\n\n' + BLOCK.replace(/\n+$/, '') + '\n';
+              if (dryRun) {
+                console.log(`${r.tag_name}: DRY RUN, would add the sponsor block (${body.length} -> ${updated.length} characters)`);
+              } else {
+                await github.rest.repos.updateRelease({
+                  owner: context.repo.owner, repo: context.repo.repo, release_id: r.id, body: updated
+                });
+                console.log(`${r.tag_name}: updated`);
+              }
+              changed++;
+            }
+            console.log(`${dryRun ? 'Would change' : 'Changed'} ${changed} of ${targets.length} version releases.`);
+
+      - name: Upload backup of the original notes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-backup
+          path: backup/
+          if-no-files-found: ignore
