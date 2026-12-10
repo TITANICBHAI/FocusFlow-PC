@@ -81,7 +81,17 @@ internal object JvmLauncherLaunchPlatform : LaunchPlatform {
     override fun spawn(app: FocusLauncherApp, attemptId: String): SpawnResult =
         spawnInternal(app, attemptId)
 
-    private fun spawnInternal(app: FocusLauncherApp, attemptId: String?): SpawnResult {
+    override fun spawn(
+        app: FocusLauncherApp,
+        attemptId: String,
+        extraArgs: List<String>
+    ): SpawnResult = spawnInternal(app, attemptId, extraArgs)
+
+    private fun spawnInternal(
+        app: FocusLauncherApp,
+        attemptId: String?,
+        extraArgs: List<String> = emptyList()
+    ): SpawnResult {
         val pathHint = app.exePath?.takeIf(String::isNotBlank)
         if ((pathHint ?: app.processName).let(::isWindowsAppsPath)) {
             return SpawnResult.Failed(
@@ -108,14 +118,14 @@ internal object JvmLauncherLaunchPlatform : LaunchPlatform {
                 focusFlowElevated = if (isWindows) ElevationManager.isElevated else false
             )
             if (spawnMode == LauncherSpawnMode.InteractiveUserToken) {
-                return spawnWithUserRights(app, executable, workingDirectory, attemptId)
+                return spawnWithUserRights(app, executable, workingDirectory, attemptId, extraArgs)
             }
             val prefix = attemptId?.let { "attemptId=$it " }.orEmpty()
             EnforcementLog.info(
                 "Launcher",
                 "${prefix}spawn strategy=direct app=${app.processName}"
             )
-            val process = ProcessBuilder(executable.absolutePath)
+            val process = ProcessBuilder(listOf(executable.absolutePath) + extraArgs)
                 .apply { workingDirectory?.let(::directory) }
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
@@ -168,7 +178,8 @@ internal object JvmLauncherLaunchPlatform : LaunchPlatform {
         app: FocusLauncherApp,
         executable: File,
         workingDirectory: File?,
-        attemptId: String?
+        attemptId: String?,
+        extraArgs: List<String> = emptyList()
     ): SpawnResult {
         val prefix = attemptId?.let { "attemptId=$it " }.orEmpty()
         val ownPid = ProcessHandle.current().pid()
@@ -181,6 +192,8 @@ internal object JvmLauncherLaunchPlatform : LaunchPlatform {
         }
 
         for (strategy in orderedSpawnStrategies(preferredStrategy)) {
+            // Explorer can open a file but cannot pass arguments to it.
+            if (extraArgs.isNotEmpty() && strategy == LauncherSpawnStrategy.ExplorerHandoff) continue
             EnforcementLog.info(
                 "Launcher",
                 "${prefix}spawn strategy=${strategy.logName} app=${app.processName} " +
@@ -189,14 +202,19 @@ internal object JvmLauncherLaunchPlatform : LaunchPlatform {
             try {
                 return when (strategy) {
                     LauncherSpawnStrategy.UserShellToken -> {
-                        val pid = WindowsUnelevatedLauncher.start(executable, workingDirectory)
+                        val pid = WindowsUnelevatedLauncher.start(
+                            executable,
+                            workingDirectory,
+                            extraArgs = extraArgs
+                        )
                         SpawnResult.Started(pid, processCreationTimeMs(pid), strategy.logName)
                     }
                     LauncherSpawnStrategy.UserShellTokenFull -> {
                         val pid = WindowsUnelevatedLauncher.start(
                             executable,
                             workingDirectory,
-                            WindowsUnelevatedLauncher.TokenRights.Full
+                            WindowsUnelevatedLauncher.TokenRights.Full,
+                            extraArgs
                         )
                         SpawnResult.Started(pid, processCreationTimeMs(pid), strategy.logName)
                     }
@@ -406,6 +424,21 @@ internal fun isUnsupportedLauncherExecutableName(pathOrName: String): Boolean {
 internal fun launcherWorkingDirectory(executable: File): File? =
     executable.absoluteFile.parentFile?.takeIf(File::isDirectory)
 
+/**
+ * Command line for a start with extra arguments: the quoted program path first (so
+ * the app sees a normal argv[0]), then the arguments. Null when there are none, which
+ * keeps the original no-command-line start. Arguments are fixed flags chosen by
+ * FocusFlow, never user text, so anything containing a space or quote is refused
+ * instead of being escaped.
+ */
+internal fun launcherCommandLine(executablePath: String, args: List<String>): String? {
+    if (args.isEmpty()) return null
+    require(args.none { arg -> arg.isEmpty() || arg.any { it == '"' || it == '\u0000' || it.isWhitespace() } }) {
+        "Launcher arguments must be plain flags without spaces or quotes."
+    }
+    return "\"$executablePath\" ${args.joinToString(" ")}"
+}
+
 internal enum class LauncherSpawnMode {
     Direct,
     InteractiveUserToken
@@ -542,7 +575,8 @@ internal object WindowsUnelevatedLauncher {
     fun start(
         executable: File,
         workingDirectory: File?,
-        rights: TokenRights = TokenRights.Extended
+        rights: TokenRights = TokenRights.Extended,
+        extraArgs: List<String> = emptyList()
     ): Long {
         val shellWindow = User32Api.INSTANCE.GetShellWindow()
             ?: throw IOException("The interactive Windows shell is unavailable.")
@@ -596,11 +630,19 @@ internal object WindowsUnelevatedLauncher {
             }
             val created = LauncherProcessInformation()
             processInfo = created
+            // The API may write into the command line, so it needs its own writable
+            // buffer. Without arguments it stays null, exactly as before.
+            val commandLine = launcherCommandLine(executable.absolutePath, extraArgs)
+                ?.let { line ->
+                    Memory((line.length + 1L) * Native.WCHAR_SIZE).also {
+                        it.setWideString(0L, line)
+                    }
+                }
             val started = advapi.CreateProcessWithTokenW(
                 primaryToken,
                 0,
                 WString(executable.absolutePath),
-                null,
+                commandLine,
                 0,
                 null,
                 workingDirectory?.let { WString(it.absolutePath) },
