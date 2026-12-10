@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -981,6 +982,75 @@ class LauncherLaunchCoordinatorTest {
     }
 
     @Test
+    fun cancelledLaunchDoesNotMakeLaterHelperProcessesLookLikeALaunchInProgress() = runTest {
+        // Chrome-style, from the 2026-12-07 log: FocusFlow starts the app, no window comes,
+        // the person cancels, and the app keeps creating helper processes. Those helpers
+        // are not a launch in progress, so the next tap must start the app again instead
+        // of waiting ("reason=attach") for a window that is never coming.
+        val platform = FakeLaunchPlatform(this).apply {
+            spawnResults.add(SpawnResult.Started(100L))
+            spawnResults.add(SpawnResult.Started(200L))
+        }
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(app)
+        runCurrent()
+        assertEquals(1, platform.spawnCount)
+
+        advanceTimeBy(5_000L)
+        runCurrent()
+        platform.spawnedProcessAlive = false
+        platform.instances += RunningInstance(
+            pid = 55L,
+            startedAtMs = platform.nowMs(),
+            processName = app.processName,
+            creationTimeMs = platform.nowMs(),
+            executablePath = app.exePath
+        )
+        coordinator.cancel(app)
+        runCurrent()
+
+        advanceTimeBy(1_000L)
+        assertTrue(coordinator.request(app))
+        runCurrent()
+
+        assertEquals(2, platform.spawnCount)
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun launchThatEndedWithoutAWindowDoesNotLetLaterHelpersBlockTheNextTap() = runTest {
+        val platform = FakeLaunchPlatform(this).apply {
+            spawnResults.add(SpawnResult.Started(100L))
+            spawnResults.add(SpawnResult.Started(200L))
+        }
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(app)
+        runCurrent()
+        advanceTimeBy(LauncherLaunchCoordinator.WINDOW_WAIT_MS)
+        runCurrent()
+        assertIs<LaunchState.Failed>(coordinator.states.value[app.processName])
+        assertEquals(1, platform.spawnCount)
+
+        // A helper process shows up after the launch gave up.
+        platform.spawnedProcessAlive = false
+        platform.instances += RunningInstance(
+            pid = 55L,
+            startedAtMs = platform.nowMs(),
+            processName = app.processName,
+            creationTimeMs = platform.nowMs(),
+            executablePath = app.exePath
+        )
+        advanceTimeBy(1_000L)
+        assertTrue(coordinator.request(app))
+        runCurrent()
+
+        assertEquals(2, platform.spawnCount)
+        coordinator.cancelAll()
+    }
+
+    @Test
     fun pendingOwnLaunchRequiresAProcessCreatedAfterFocusFlowStartedTheApp() {
         val now = 1_000_000L
         val launchedAt = now - 5_000L
@@ -1617,6 +1687,193 @@ class LauncherLaunchCoordinatorTest {
         coordinator.cancelAll()
     }
 
+    private val chrome = FocusLauncherApp(
+        processName = "chrome.exe",
+        displayName = "Chrome",
+        exePath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    )
+
+    /** Chrome as in the 2026-12-07 log: alive in the background, no window, start-up process gone. */
+    private fun chromeRunningInTheBackground(testPlatform: FakeLaunchPlatform) {
+        testPlatform.instances += RunningInstance(
+            pid = 55L,
+            startedAtMs = testPlatform.nowMs() - 3_600_000L,
+            processName = chrome.processName,
+            creationTimeMs = testPlatform.nowMs() - 3_600_000L,
+            executablePath = chrome.exePath
+        )
+        testPlatform.spawnResults.add(SpawnResult.Started(100L))
+        testPlatform.spawnResults.add(SpawnResult.Started(200L))
+    }
+
+    @Test
+    fun chromeWhoseStartProcessExitedWithoutAWindowIsAskedForOneNewWindow() = runTest {
+        val platform = FakeLaunchPlatform(this)
+        chromeRunningInTheBackground(platform)
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(chrome)
+        runCurrent()
+        assertEquals(1, platform.spawnCount)
+        platform.spawnedPidAlive = false
+
+        advanceTimeBy(LauncherLaunchCoordinator.FORWARDED_LAUNCH_WAIT_MS + 1_000L)
+        runCurrent()
+        assertEquals(2, platform.spawnCount)
+        assertEquals(listOf(listOf("--new-window")), platform.respawnArgs)
+
+        // The window the retry produces is raised like any other.
+        platform.spawnedPidAlive = null
+        platform.windowAppearsAtMs = platform.nowMs()
+        advanceTimeBy(600L)
+        runCurrent()
+        assertEquals(1_200L, platform.raisedWindows.single().handle)
+        assertEquals(2, platform.spawnCount)
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun theNewWindowRetryHappensOnlyOncePerAttempt() = runTest {
+        val platform = FakeLaunchPlatform(this)
+        chromeRunningInTheBackground(platform)
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(chrome)
+        runCurrent()
+        platform.spawnedPidAlive = false
+        advanceTimeBy(30_000L)
+        runCurrent()
+
+        assertEquals(2, platform.spawnCount)
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun chromeStillStartingItsOwnProcessIsNotStartedASecondTime() = runTest {
+        val platform = FakeLaunchPlatform(this)
+        chromeRunningInTheBackground(platform)
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(chrome)
+        runCurrent()
+        // The process we started is still alive: a slow cold start, not a hand-off.
+        advanceTimeBy(20_000L)
+        runCurrent()
+
+        assertEquals(1, platform.spawnCount)
+        assertTrue(platform.respawnArgs.isEmpty())
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun appsOtherThanChromiumBrowsersAreNeverStartedASecondTimeAutomatically() = runTest {
+        val platform = FakeLaunchPlatform(this).apply {
+            instances += RunningInstance(
+                pid = 55L,
+                startedAtMs = nowMs() - 3_600_000L,
+                processName = app.processName,
+                creationTimeMs = nowMs() - 3_600_000L,
+                executablePath = app.exePath
+            )
+            spawnResults.add(SpawnResult.Started(100L))
+            spawnResults.add(SpawnResult.Started(200L))
+        }
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(app)
+        runCurrent()
+        platform.spawnedPidAlive = false
+        advanceTimeBy(30_000L)
+        runCurrent()
+
+        assertEquals(1, platform.spawnCount)
+        assertTrue(platform.respawnArgs.isEmpty())
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun minimizedChromeWindowIsStillRestoredWithoutStartingAnything() = runTest {
+        val platform = FakeLaunchPlatform(this).apply {
+            instances += RunningInstance(
+                pid = 55L,
+                startedAtMs = nowMs() - 3_600_000L,
+                processName = chrome.processName,
+                creationTimeMs = nowMs() - 3_600_000L,
+                executablePath = chrome.exePath
+            )
+            windows += WindowRef(handle = 550L, pid = 55L, isMinimized = true)
+        }
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(chrome)
+        runCurrent()
+        advanceTimeBy(600L)
+        runCurrent()
+
+        assertEquals(0, platform.spawnCount)
+        assertEquals(listOf(550L), platform.raisedWindows.map { it.handle })
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun aWindowThatAppearsAndVanishesIsLoggedWithItsState() = runTest {
+        val logs = mutableListOf<String>()
+        val platform = FakeLaunchPlatform(this).apply {
+            windowSchedule = { now, pids ->
+                if (now in 100L..250L && 100L in pids) {
+                    listOf(WindowRef(handle = 900L, pid = 100L, isMinimized = true, hasTitle = false))
+                } else {
+                    emptyList()
+                }
+            }
+        }
+        val coordinator = coordinator(platform, backgroundScope, logs)
+
+        coordinator.request(app)
+        runCurrent()
+        advanceTimeBy(1_000L)
+        runCurrent()
+        coordinator.cancel(app)
+        runCurrent()
+
+        assertTrue(
+            logs.any { "event=window-lost pid=100 handle=900" in it && "state=min,notitle" in it },
+            logs.joinToString("\n")
+        )
+        val summary = logs.single { " summary=true " in " $it " }
+        assertTrue("spawnExitMs=" in summary)
+        assertTrue("respawned=false" in summary)
+        assertTrue("windowsSeen=[100:900{min,notitle}]" in summary, summary)
+    }
+
+    @Test
+    fun onlyChromiumBrowsersGetTheNewWindowArgument() {
+        listOf("chrome.exe", "CHROME.EXE", "msedge.exe", "brave.exe", "vivaldi.exe").forEach {
+            assertEquals(listOf("--new-window"), forwardedLaunchArguments(it), it)
+        }
+        assertEquals(
+            listOf("--new-window"),
+            forwardedLaunchArguments("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe")
+        )
+        listOf("firefox.exe", "discord.exe", "vlc.exe", "sample.exe", "").forEach {
+            assertEquals(null, forwardedLaunchArguments(it), it)
+        }
+    }
+
+    @Test
+    fun commandLineQuotesTheProgramAndRefusesUnsafeArguments() {
+        assertEquals(null, launcherCommandLine("C:\\a\\chrome.exe", emptyList()))
+        assertEquals(
+            "\"C:\\Program Files\\Google\\chrome.exe\" --new-window",
+            launcherCommandLine("C:\\Program Files\\Google\\chrome.exe", listOf("--new-window"))
+        )
+        listOf("a b", "\"x", "", "x\ty").forEach { bad ->
+            assertFailsWith<IllegalArgumentException>(bad) {
+                launcherCommandLine("C:\\a\\chrome.exe", listOf(bad))
+            }
+        }
+    }
+
     private fun coordinator(
         platform: FakeLaunchPlatform,
         scope: kotlinx.coroutines.CoroutineScope,
@@ -1661,6 +1918,12 @@ class LauncherLaunchCoordinatorTest {
         var executableValidationDelayMs = 0L
         var findInstancesFailure: Exception? = null
         var windowPollsForSpawnedPid = 0
+
+        /** Extra arguments of every spawn that carried any (the one-time new-window retry). */
+        val respawnArgs = mutableListOf<List<String>>()
+
+        /** When set, overrides whether the spawned process counts as alive. */
+        var spawnedPidAlive: Boolean? = null
 
         override fun nowMs(): Long = testScope.testScheduler.currentTime + clockOffsetMs
 
@@ -1772,6 +2035,21 @@ class LauncherLaunchCoordinatorTest {
             return spawn(app)
         }
 
+        override fun spawn(
+            app: FocusLauncherApp,
+            attemptId: String,
+            extraArgs: List<String>
+        ): SpawnResult {
+            respawnArgs += extraArgs
+            return spawn(app)
+        }
+
+        override suspend fun spawnAsync(
+            app: FocusLauncherApp,
+            attemptId: String,
+            extraArgs: List<String>
+        ): SpawnResult = spawn(app, attemptId, extraArgs)
+
         override suspend fun raise(window: WindowRef): RaiseResult {
             raiseCount++
             val gate = raiseGate
@@ -1796,7 +2074,7 @@ class LauncherLaunchCoordinatorTest {
 
         override fun lastForegroundLockCall(): String? = "lock=true"
 
-        override fun processIsAlive(pid: Long): Boolean? = pid == spawnedPid
+        override fun processIsAlive(pid: Long): Boolean? = spawnedPidAlive ?: (pid == spawnedPid)
 
         val elevatedPids = mutableSetOf<Long>()
         val unknownElevationPids = mutableSetOf<Long>()

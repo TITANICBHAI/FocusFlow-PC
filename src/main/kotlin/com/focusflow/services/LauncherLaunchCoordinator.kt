@@ -237,7 +237,41 @@ interface LaunchPlatform {
 
     suspend fun spawnAsync(app: FocusLauncherApp, attemptId: String): SpawnResult =
         withContext(Dispatchers.IO) { spawn(app, attemptId) }
+
+    /**
+     * Starts the app again with extra command-line arguments. Only used for the
+     * one-time "new window" retry of a Chromium browser (see [forwardedLaunchArguments]).
+     */
+    fun spawn(app: FocusLauncherApp, attemptId: String, extraArgs: List<String>): SpawnResult =
+        spawn(app, attemptId)
+
+    suspend fun spawnAsync(
+        app: FocusLauncherApp,
+        attemptId: String,
+        extraArgs: List<String>
+    ): SpawnResult =
+        withContext(Dispatchers.IO) { spawn(app, attemptId, extraArgs) }
 }
+
+/**
+ * Chromium browsers hand a second start to the instance that is already running and
+ * then exit. When that instance is only alive in the background (no window), the
+ * hand-off can leave the person with no window at all. These browsers all accept
+ * `--new-window`, which asks the running instance for a fresh window. Other apps get
+ * no automatic retry: a second start of an app that is merely slow could open a
+ * second copy.
+ */
+internal val FORWARDING_BROWSER_NAMES: Set<String> =
+    setOf("chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe")
+
+internal fun forwardedLaunchArguments(processName: String): List<String>? =
+    if (processName.trim().substringAfterLast('\\').substringAfterLast('/')
+            .lowercase(Locale.ROOT) in FORWARDING_BROWSER_NAMES
+    ) {
+        listOf("--new-window")
+    } else {
+        null
+    }
 
 class LauncherLaunchCoordinator(
     private val platform: LaunchPlatform,
@@ -260,6 +294,13 @@ class LauncherLaunchCoordinator(
         const val ATTACH_SPAWN_SLACK_MS = 500L
         const val ATTACH_WINDOW_MS = 90_000L
         const val SPAWN_DEBOUNCE_MS = 2_000L
+
+        /**
+         * How long a Chromium browser whose start-up process has already exited gets to
+         * show a window before the one-time `--new-window` retry.
+         */
+        const val FORWARDED_LAUNCH_WAIT_MS = 6_000L
+        private const val MAX_WINDOW_LOST_LOGS = 3
         const val WATCHDOG_MARGIN_MS = 5_000L
         const val WINDOW_SELECTION_SETTLE_MS = 300L
         const val WINDOW_POLL_MS = 150L
@@ -306,6 +347,9 @@ class LauncherLaunchCoordinator(
         data class Found(val window: WindowRef) : AwaitWindowResult
         data object ExitedEarly : AwaitWindowResult
         data object NoWindow : AwaitWindowResult
+
+        /** The start-up process exited without leaving a window; one retry is allowed. */
+        data object ForwardedNoWindow : AwaitWindowResult
         data object Superseded : AwaitWindowResult
     }
 
@@ -337,6 +381,11 @@ class LauncherLaunchCoordinator(
         var lastObservedWindows: Set<WindowRef>? = null
         var pollChangeLogs = 0
         var suppressedPollChanges = 0
+
+        /** When (ms since the attempt began) the process FocusFlow started was seen gone. */
+        var spawnExitedAtMs: Long? = null
+        var windowLostLogs = 0
+        var respawned = false
     }
 
     private val lock = Any()
@@ -456,6 +505,7 @@ class LauncherLaunchCoordinator(
             failedAttemptIds.remove(key)
             timedOutChains.remove(key)
             lastSpawnAtMonotonicMs.remove(key)
+            forgetOwnLaunch(key)
             _states.update { it - key }
         }
         worker?.cancel()
@@ -686,13 +736,19 @@ class LauncherLaunchCoordinator(
                     tracker.addSpawnPid(result.pid, result.creationTimeMs)
                     updateTraceProcesses(trace, tracker)
                     logAttempt(trace, "event=spawned pid=${result.pid}")
-                    handleWindowWait(
+                    val forwardedArgs = forwardedLaunchArguments(app.processName)
+                    var waited = awaitWindow(
                         app,
                         key,
-                        trace,
                         tracker,
-                        awaitWindow(app, key, tracker, trace, "spawn")
+                        trace,
+                        "spawn",
+                        respawnAfterMs = forwardedArgs?.let { FORWARDED_LAUNCH_WAIT_MS }
                     )
+                    if (waited == AwaitWindowResult.ForwardedNoWindow && forwardedArgs != null) {
+                        waited = respawnForwarded(app, key, tracker, trace, forwardedArgs)
+                    }
+                    handleWindowWait(app, key, trace, tracker, waited)
                 }
                 is SpawnResult.Handoff -> {
                     trace.launchMethod = result.method
@@ -760,7 +816,7 @@ class LauncherLaunchCoordinator(
                     AttemptFailureCode.ExitedEarly,
                     canRetry = true
                 )
-            AwaitWindowResult.NoWindow ->
+            AwaitWindowResult.NoWindow, AwaitWindowResult.ForwardedNoWindow ->
                 fail(
                     key,
                     trace,
@@ -884,7 +940,8 @@ class LauncherLaunchCoordinator(
         reason: String,
         initialCandidate: WindowRef? = null,
         chainGoneGraceMs: Long = CHAIN_GONE_GRACE_MS,
-        handoffStartedAtMs: Long? = null
+        handoffStartedAtMs: Long? = null,
+        respawnAfterMs: Long? = null
     ): AwaitWindowResult {
         logAttempt(
             trace,
@@ -908,6 +965,7 @@ class LauncherLaunchCoordinator(
                 tracker.update(snapshot)
                 updateTraceProcesses(trace, tracker)
                 lastProcessRefreshAt = now
+                noteSpawnExit(trace, now)
                 // Check hand-off processes as soon as they exist, not only once a
                 // window shows up, so a windowless elevated process is caught too.
                 if (evaluateHandoff(app, key, trace, tracker, null) == HandoffVerdict.Failed) {
@@ -921,6 +979,15 @@ class LauncherLaunchCoordinator(
             observe(trace, pids, windows, "awaitWindow")
             val best = windows.firstOrNull()
             if (best == null) {
+                val lost = candidate
+                if (lost != null && trace.windowLostLogs < MAX_WINDOW_LOST_LOGS) {
+                    trace.windowLostLogs += 1
+                    logAttempt(
+                        trace,
+                        "event=window-lost pid=${lost.pid} handle=${lost.handle} " +
+                            "heldMs=${now - (candidateSince ?: now)} state=${windowFlags(lost)}"
+                    )
+                }
                 candidate = null
                 candidateSince = null
             } else if (candidate != best) {
@@ -949,6 +1016,16 @@ class LauncherLaunchCoordinator(
                 return AwaitWindowResult.NoWindow
             }
 
+            // The process we started has already exited (the browser handed the start to
+            // the instance that was running) and still no window is on screen.
+            if (respawnAfterMs != null &&
+                best == null &&
+                elapsed >= respawnAfterMs &&
+                trace.spawnExitedAtMs != null
+            ) {
+                return AwaitWindowResult.ForwardedNoWindow
+            }
+
             // After a shell hand-off, older background processes of the app say nothing
             // about whether the hand-off worked. Only a process created since then does.
             val chainAlive = if (handoffStartedAtMs == null) {
@@ -974,6 +1051,54 @@ class LauncherLaunchCoordinator(
             }
             delay(minOf(WINDOW_POLL_MS, remaining))
         }
+    }
+
+    /**
+     * One retry per attempt for a Chromium browser whose start-up process exited and
+     * left no window: ask the running instance for a new window.
+     */
+    private suspend fun respawnForwarded(
+        app: FocusLauncherApp,
+        key: String,
+        tracker: ProcessLineageTracker,
+        trace: AttemptTrace,
+        args: List<String>
+    ): AwaitWindowResult {
+        trace.respawned = true
+        logAttempt(
+            trace,
+            "event=respawn reason=forwarded-no-window args=${args.joinToString(" ")}"
+        )
+        val startedAt = platform.nowMs()
+        val result = platform.spawnAsync(app, trace.id, args)
+        if (!isCurrent(app, key, trace)) return AwaitWindowResult.Superseded
+        logAttempt(
+            trace,
+            "phase=respawn durationMs=${elapsedSince(startedAt)} result=${spawnResultName(result)}"
+        )
+        if (result is SpawnResult.Started) {
+            trace.spawnPid = result.pid
+            trace.spawnCreationTimeMs = result.creationTimeMs
+            trace.spawnExitedAtMs = null
+            synchronized(lock) {
+                if (activeAttempts[key] !== trace) return AwaitWindowResult.Superseded
+                lastSpawnAtMonotonicMs[key] = platform.monotonicNowMs()
+                lastSpawnAtWallMs[key] = startedAt
+            }
+            tracker.addSpawnPid(result.pid, result.creationTimeMs)
+            updateTraceProcesses(trace, tracker)
+        }
+        return awaitWindow(app, key, tracker, trace, "respawn")
+    }
+
+    /** Remembers when the process FocusFlow started was first seen gone. */
+    private fun noteSpawnExit(trace: AttemptTrace, nowMs: Long) {
+        val pid = trace.spawnPid ?: return
+        if (trace.spawnExitedAtMs != null) return
+        val alive = runCatching {
+            platform.processIsAlive(pid, trace.spawnCreationTimeMs)
+        }.getOrNull()
+        if (alive == false) trace.spawnExitedAtMs = (nowMs - trace.startedAtMs).coerceAtLeast(0L)
     }
 
     private suspend fun raiseWithRetries(
@@ -1127,8 +1252,9 @@ class LauncherLaunchCoordinator(
             activeAttempts.remove(key)
             jobs.remove(key)
             watchdogJobs.remove(key)?.cancel()
-            if (failureCode == AttemptFailureCode.NoWindow && staleIdentities.isNotEmpty()) {
-                timedOutChains[key] = staleIdentities
+            if (failureCode == AttemptFailureCode.NoWindow) {
+                if (staleIdentities.isNotEmpty()) timedOutChains[key] = staleIdentities
+                forgetOwnLaunch(key)
             }
             _states.update { it + (key to failed) }
             failureResetJobs.remove(key)?.cancel()
@@ -1261,6 +1387,7 @@ class LauncherLaunchCoordinator(
             if (trace.trackedIdentities.isNotEmpty()) {
                 timedOutChains[key] = trace.trackedIdentities
             }
+            forgetOwnLaunch(key)
             _states.update { it + (key to failed) }
             failureResetJobs.remove(key)?.cancel()
             failedAttemptIds[key] = trace.id
@@ -1294,6 +1421,17 @@ class LauncherLaunchCoordinator(
         trace.trackedIdentities = tracker.identities()
         trace.spawnCreationTimeMs = trace.spawnCreationTimeMs
             ?: trace.spawnPid?.let { tracker.process(it)?.creationTimeMs }
+    }
+
+    /**
+     * A launch that was cancelled or gave up is over. Processes the app creates
+     * afterwards (Chrome and Edge keep spawning helpers) say nothing about a window
+     * being on its way, so the next tap must start the app instead of waiting on them.
+     * Call only inside [lock].
+     */
+    private fun forgetOwnLaunch(key: String) {
+        lastSpawnAtWallMs.remove(key)
+        lastHandoff.remove(key)
     }
 
     private fun liveTimedOutIdentities(
@@ -1367,6 +1505,8 @@ class LauncherLaunchCoordinator(
             append(" raiseMs=").append(trace.raiseMs ?: "not-started")
             append(" spawnPid=").append(trace.spawnPid ?: "none")
             append(" spawnAlive=").append(spawnAlive)
+            append(" spawnExitMs=").append(trace.spawnExitedAtMs ?: "not-seen")
+            append(" respawned=").append(trace.respawned)
             append(" trackedPids=").append(formatPids(trace.trackedPids))
             append(" windowsSeen=").append(formatWindows(trace.windowsSeen))
             append(" focusFlowElevated=").append(trace.focusFlowElevated ?: "unknown")
@@ -1412,7 +1552,22 @@ class LauncherLaunchCoordinator(
 
     private fun formatWindows(windows: Collection<WindowRef>): String =
         windows.sortedWith(compareBy(WindowRef::pid, WindowRef::handle))
-            .joinToString(prefix = "[", postfix = "]") { "${it.pid}:${it.handle}" }
+            .joinToString(prefix = "[", postfix = "]") {
+                "${it.pid}:${it.handle}" + windowFlags(it).takeIf { flags -> flags != "-" }
+                    ?.let { flags -> "{$flags}" }.orEmpty()
+            }
+
+    /** Short state of a window for the log: why a window may not have counted. */
+    private fun windowFlags(window: WindowRef): String {
+        val flags = buildList {
+            if (window.isMinimized) add("min")
+            if (!window.hasTitle) add("notitle")
+            if (window.toolWindow) add("tool")
+            if (!window.reasonableSize) add("small")
+            if (!window.ownerless) add("owned")
+        }
+        return if (flags.isEmpty()) "-" else flags.joinToString(",")
+    }
 
     private fun formatLogList(values: Collection<String>): String =
         values.joinToString(prefix = "[", postfix = "]") { sanitizeLogField(it) }
