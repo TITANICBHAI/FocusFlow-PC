@@ -981,6 +981,75 @@ class LauncherLaunchCoordinatorTest {
     }
 
     @Test
+    fun cancelledLaunchDoesNotMakeLaterHelperProcessesLookLikeALaunchInProgress() = runTest {
+        // Chrome-style, from the 2026-12-07 log: FocusFlow starts the app, no window comes,
+        // the person cancels, and the app keeps creating helper processes. Those helpers
+        // are not a launch in progress, so the next tap must start the app again instead
+        // of waiting ("reason=attach") for a window that is never coming.
+        val platform = FakeLaunchPlatform(this).apply {
+            spawnResults.add(SpawnResult.Started(100L))
+            spawnResults.add(SpawnResult.Started(200L))
+        }
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(app)
+        runCurrent()
+        assertEquals(1, platform.spawnCount)
+
+        advanceTimeBy(5_000L)
+        runCurrent()
+        platform.spawnedProcessAlive = false
+        platform.instances += RunningInstance(
+            pid = 55L,
+            startedAtMs = platform.nowMs(),
+            processName = app.processName,
+            creationTimeMs = platform.nowMs(),
+            executablePath = app.exePath
+        )
+        coordinator.cancel(app)
+        runCurrent()
+
+        advanceTimeBy(1_000L)
+        assertTrue(coordinator.request(app))
+        runCurrent()
+
+        assertEquals(2, platform.spawnCount)
+        coordinator.cancelAll()
+    }
+
+    @Test
+    fun launchThatEndedWithoutAWindowDoesNotLetLaterHelpersBlockTheNextTap() = runTest {
+        val platform = FakeLaunchPlatform(this).apply {
+            spawnResults.add(SpawnResult.Started(100L))
+            spawnResults.add(SpawnResult.Started(200L))
+        }
+        val coordinator = coordinator(platform, backgroundScope)
+
+        coordinator.request(app)
+        runCurrent()
+        advanceTimeBy(LauncherLaunchCoordinator.WINDOW_WAIT_MS)
+        runCurrent()
+        assertIs<LaunchState.Failed>(coordinator.states.value[app.processName])
+        assertEquals(1, platform.spawnCount)
+
+        // A helper process shows up after the launch gave up.
+        platform.spawnedProcessAlive = false
+        platform.instances += RunningInstance(
+            pid = 55L,
+            startedAtMs = platform.nowMs(),
+            processName = app.processName,
+            creationTimeMs = platform.nowMs(),
+            executablePath = app.exePath
+        )
+        advanceTimeBy(1_000L)
+        assertTrue(coordinator.request(app))
+        runCurrent()
+
+        assertEquals(2, platform.spawnCount)
+        coordinator.cancelAll()
+    }
+
+    @Test
     fun pendingOwnLaunchRequiresAProcessCreatedAfterFocusFlowStartedTheApp() {
         val now = 1_000_000L
         val launchedAt = now - 5_000L
