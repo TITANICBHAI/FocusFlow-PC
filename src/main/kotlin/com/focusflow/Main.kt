@@ -19,6 +19,8 @@ import com.focusflow.services.FocusSessionService
 import com.focusflow.services.AppLifecycle
 import com.focusflow.services.BackupRecoveryService
 import com.focusflow.services.InstanceAcquireResult
+import com.focusflow.services.InstanceFailureReason
+import com.focusflow.services.instanceWaitText
 import com.focusflow.services.RelaunchHandoff
 import com.focusflow.services.SingleInstanceGuard
 import com.focusflow.services.StartOnceResult
@@ -98,7 +100,7 @@ private fun currentProcessRestartCommand(): List<String>? {
 }
 
 private sealed interface StartupView {
-    data object WaitingForInstance : StartupView
+    data class WaitingForInstance(val reason: InstanceFailureReason?) : StartupView
     data object SwitchingToAdministrator : StartupView
     data object Starting : StartupView
     data class DatabaseUnavailable(val result: DbInitResult) : StartupView
@@ -147,6 +149,11 @@ private class DesktopLaunch(val isHandoffChild: Boolean = false) {
             .onFailure { CrashReporter.report(Thread.currentThread(), it, source = "Windows uninstall registration") }
         runCatching { RegistryLockdown.disable() }
             .onFailure { CrashReporter.report(Thread.currentThread(), it, source = "RegistryLockdown.disable()") }
+    }
+
+    /** Quit was authorized: stop acknowledging SHOW from new launches while services shut down. */
+    fun markExiting() {
+        handle.get()?.markExiting()
     }
 
     fun release() {
@@ -209,7 +216,7 @@ private fun FocusFlowDesktop(
                 launch.hasInstance -> StartupView.Starting
                 launch.isHandoffChild && RelaunchHandoff.isWaitingForIncomingInstance() ->
                     StartupView.SwitchingToAdministrator
-                else -> StartupView.WaitingForInstance
+                else -> StartupView.WaitingForInstance(null)
             }
         )
     }
@@ -312,6 +319,7 @@ private fun FocusFlowDesktop(
                     shutdownStarted.set(false)
                     return@Thread
                 }
+                launch.markExiting()
                 // Every step is isolated. In v2.0.7 and earlier this was a straight line of calls, so one
                 // exception (for example in NuclearMode.awaitCleanup()) skipped Database.close(),
                 // launch.release() and exitApplication(): the process kept the instance lock,
@@ -405,7 +413,13 @@ private fun FocusFlowDesktop(
                         continue
                     }
                     startupAttemptInProgress = false
-                    startup = StartupView.WaitingForInstance
+                    val waitReason = SingleInstanceGuard.lastFailure?.reason
+                    startup = StartupView.WaitingForInstance(waitReason)
+                    if (waitReason == InstanceFailureReason.HOLDER_EXITING) {
+                        // Expected while the previous instance quits: no report, and look again soon.
+                        delay(1_500L)
+                        continue
+                    }
                     reportStartupIssueOnce(
                         key = "instance-lock-unresponsive",
                         source = "SingleInstanceGuard",
@@ -584,7 +598,7 @@ private fun FocusFlowDesktop(
                 val isStarting = startup is StartupView.Starting || startupAttemptInProgress
                 val title = when {
                     startup is StartupView.SwitchingToAdministrator -> "Switching to administrator mode"
-                    startup is StartupView.WaitingForInstance -> "Waiting for another instance"
+                    startup is StartupView.WaitingForInstance -> instanceWaitText((startup as StartupView.WaitingForInstance).reason).title
                     busy != null -> "Waiting for the database"
                     nativeFailure != null -> "FocusFlow could not load its database engine"
                     failed != null -> "Database unavailable"
@@ -594,8 +608,7 @@ private fun FocusFlowDesktop(
                 val message = when {
                     startup is StartupView.SwitchingToAdministrator ->
                         "FocusFlow is waiting for the current instance to finish switching to administrator mode."
-                    startup is StartupView.WaitingForInstance ->
-                        "Another FocusFlow process holds the startup lock but did not respond to the local show request. This window will retry automatically."
+                    startup is StartupView.WaitingForInstance -> instanceWaitText((startup as StartupView.WaitingForInstance).reason).message
                     busy != null ->
                         "The database is locked. No recovery was attempted and FocusFlow has not started its background services. It will retry automatically."
                     nativeFailure != null ->
@@ -614,8 +627,7 @@ private fun FocusFlowDesktop(
                 val details = when {
                     startup is StartupView.SwitchingToAdministrator ->
                         "The elevated process confirmed startup. FocusFlow is waiting for the previous instance to release its lock."
-                    startup is StartupView.WaitingForInstance ->
-                        "The instance lock is held, but the current holder did not acknowledge SHOW. Close the other FocusFlow process or retry after it exits."
+                    startup is StartupView.WaitingForInstance -> instanceWaitText((startup as StartupView.WaitingForInstance).reason).details
                     busy != null ->
                         "SQLite busy after ${busy.attempts} attempt(s), ${busy.waitedMs}ms elapsed. ${busy.cause.message.orEmpty()}"
                     failed != null ->

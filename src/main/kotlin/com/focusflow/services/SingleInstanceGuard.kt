@@ -52,7 +52,9 @@ enum class InstanceFailureReason {
     /** The connection was accepted but no reply arrived in time: a frozen or starved holder. */
     NO_REPLY,
     /** The holder replied with something other than the expected acknowledgement. */
-    BAD_REPLY
+    BAD_REPLY,
+    /** The holder is quitting: it still owns the lock but said so, and will release it shortly. Not an error. */
+    HOLDER_EXITING
 }
 
 /** The last reason recorded by [SingleInstanceGuard.acquire]. [exceptionClass] is a class name only: messages can contain paths. */
@@ -74,6 +76,17 @@ object SingleInstanceGuard {
         private val onShow: () -> Unit
     ) : AutoCloseable {
         private val closed = AtomicBoolean(false)
+        @Volatile
+        private var exiting = false
+
+        /**
+         * Called when a Quit has been authorized and shutdown begins. The lock stays held until the
+         * last shutdown step, so a launch in that window must be told to wait instead of being
+         * acknowledged: acknowledging it made the new launch exit while this process quit too.
+         */
+        fun markExiting() {
+            exiting = true
+        }
 
         internal fun serve() {
             Thread({
@@ -83,9 +96,10 @@ object SingleInstanceGuard {
                             client.soTimeout = HANDOFF_TIMEOUT_MS
                             val command = BufferedReader(InputStreamReader(client.getInputStream())).readLine()
                             if (command == SHOW_COMMAND) {
-                                runCatching(onShow)
+                                val reply = if (exiting) EXITING_REPLY else SHOW_ACK
+                                if (!exiting) runCatching(onShow)
                                 BufferedWriter(OutputStreamWriter(client.getOutputStream())).use { writer ->
-                                    writer.write(SHOW_ACK)
+                                    writer.write(reply)
                                     writer.newLine()
                                     writer.flush()
                                 }
@@ -199,7 +213,7 @@ object SingleInstanceGuard {
             last = requestShow(portFile)
             if (last == null) return null
             // A reply that arrived but was wrong, or a frozen holder, will not improve in 250 ms.
-            if (last == InstanceFailureReason.BAD_REPLY) return last
+            if (last == InstanceFailureReason.BAD_REPLY || last == InstanceFailureReason.HOLDER_EXITING) return last
             if (attempt < attempts - 1) Thread.sleep(HANDSHAKE_RETRY_DELAY_MS)
         }
         return last
@@ -225,7 +239,11 @@ object SingleInstanceGuard {
                     writer.newLine()
                     writer.flush()
                     val response = BufferedReader(InputStreamReader(socket.getInputStream())).readLine()
-                    if (response == SHOW_ACK) null else InstanceFailureReason.BAD_REPLY
+                    when (response) {
+                        SHOW_ACK -> null
+                        EXITING_REPLY -> InstanceFailureReason.HOLDER_EXITING
+                        else -> InstanceFailureReason.BAD_REPLY
+                    }
                 }
             }
         } catch (_: java.net.SocketTimeoutException) {
@@ -264,6 +282,7 @@ object SingleInstanceGuard {
 
     private const val SHOW_COMMAND = "SHOW"
     private const val SHOW_ACK = "OK"
+    private const val EXITING_REPLY = "EXITING"
     private const val HANDOFF_TIMEOUT_MS = 1_000
     private const val SERVER_RETRY_MS = 50L
     private const val DEFAULT_HANDSHAKE_ATTEMPTS = 4
