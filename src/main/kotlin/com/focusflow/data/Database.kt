@@ -139,6 +139,7 @@ object Database {
     private val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
     internal const val UNFINISHED_FOCUS_SESSION_MAX_AGE_HOURS = 12L
     private const val SLOW_PRE_OPEN_LOG_MS = 2_000L
+    private const val SLOW_START_REPORT_MS = 5_000L
 
     internal const val UPDATE_DAILY_FOCUS_MINUTES_SQL =
         "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND actual_minutes > 0"
@@ -182,6 +183,32 @@ object Database {
     @Volatile
     var lastStartupPhaseSummary: String = ""
         private set
+
+    /**
+     * Sizes only ("db=188KB wal=292KB shm=32KB") of the database and its sidecar files at the start
+     * of the most recent startup. Never a path or content. A large WAL is the cheapest explanation
+     * for a slow pre-open phase, so the startup report carries it.
+     */
+    @Volatile
+    var lastStartupFileSummary: String = ""
+        private set
+
+    @Volatile
+    private var lastPreOpenMs: Long = 0L
+
+    /**
+     * A one-line note for telemetry when the last startup spent [thresholdMs] or more before the
+     * first open attempt, even though it then succeeded. Null otherwise.
+     */
+    fun slowStartupNote(thresholdMs: Long = SLOW_START_REPORT_MS): String? =
+        if (lastStartupPhaseSummary.isNotEmpty() && lastPreOpenMs >= thresholdMs) {
+            "Database startup was slow but succeeded. Phases: $lastStartupPhaseSummary. Files: $lastStartupFileSummary."
+        } else null
+
+    private fun sidecarSizeSummary(dbFile: File): String {
+        fun kb(file: File) = if (file.exists()) file.length() / 1024L else 0L
+        return "db=${kb(dbFile)}KB wal=${kb(File(dbFile.path + "-wal"))}KB shm=${kb(File(dbFile.path + "-shm"))}KB"
+    }
 
     private fun unavailable(): DatabaseUnavailableException =
         DatabaseUnavailableException(lastInitResult, closedAfterOpen)
@@ -251,6 +278,7 @@ object Database {
         try {
             val dbDir = dbFile.absoluteFile.parentFile ?: File(".")
             val initStartedNs = System.nanoTime()
+            lastStartupFileSummary = sidecarSizeSummary(dbFile)
             if (!dbDir.exists() && !dbDir.mkdirs()) {
                 return finishFailed(IOException("Could not create database directory: $dbDir"), dbFile)
             }
@@ -285,6 +313,7 @@ object Database {
             val first = openWithRetries(dbFile, policy, openStartedNs)
             val openMs = (System.nanoTime() - openStartedNs) / 1_000_000L
             lastStartupPhaseSummary = "native=${nativeMs}ms snapshot=${snapshotMs}ms preOpen=${preOpenMs}ms open=${openMs}ms"
+            lastPreOpenMs = preOpenMs
             if (preOpenMs >= SLOW_PRE_OPEN_LOG_MS) {
                 logDatabaseMessage(dbFile, "Slow database pre-open phase: $lastStartupPhaseSummary")
             }
@@ -428,6 +457,8 @@ object Database {
         lastInitResult = null
         closedAfterOpen = false
         lastStartupPhaseSummary = ""
+        lastStartupFileSummary = ""
+        lastPreOpenMs = 0L
         _startupState.value = DbStartupState.NotStarted
         recoveryFileOpsForTest = null
         dataSourceFactoryForTest = null

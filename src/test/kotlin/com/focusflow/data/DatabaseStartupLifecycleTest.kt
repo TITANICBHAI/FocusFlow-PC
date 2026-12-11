@@ -120,6 +120,53 @@ class DatabaseStartupLifecycleTest {
         assertTrue("native=" in summary && "snapshot=" in summary && "open=" in summary, summary)
     }
 
+    // ── Telemetry detail (v2.0.8): enough facts per startup bug, no private data ───────
+
+    @Test
+    fun startupRecordsSizesOfDatabaseAndSidecarsButNoPaths() {
+        val dbFile = tempDir.resolve("sizes.db").toFile()
+
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        val files = Database.lastStartupFileSummary
+        assertTrue(Regex("""db=\d+KB wal=\d+KB shm=\d+KB""").matches(files), files)
+        assertFalse(tempDir.toString() in files, "file summary must not contain a path: $files")
+    }
+
+    @Test
+    fun slowStartupNoteIsOnlyProducedWhenPreOpenWasSlow() {
+        val dbFile = tempDir.resolve("slow.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        assertEquals(null, Database.slowStartupNote(thresholdMs = 3_600_000L))
+        val note = assertNotNull(Database.slowStartupNote(thresholdMs = 0L))
+        assertTrue("native=" in note && "db=" in note, note)
+    }
+
+    @Test
+    fun busyReportKeepsPhasesAndFilesInsideTheTelemetryContextLimit() {
+        val message = startupBusyMessage(
+            attempts = 0,
+            waitedMs = 123_456L,
+            phases = "native=123456ms snapshot=123456ms preOpen=246912ms open=123456ms",
+            files = "db=188KB wal=292KB shm=32KB"
+        )
+
+        // CrashReporter keeps only the first 240 characters of the context.
+        val sent = message.take(240)
+        assertTrue("Phases: native=" in sent && "open=123456ms" in sent, sent)
+        assertTrue("Files: db=188KB wal=292KB shm=32KB" in sent, sent)
+    }
+
+    @Test
+    fun busyReportSaysNothingWasLockedWhenNoAttemptWasMade() {
+        val message = startupBusyMessage(0, 40_083L, "", "")
+
+        assertTrue("before the first open attempt" in message, message)
+        assertTrue("nothing was locked" in message, message)
+        assertTrue("Phases: n/a" in message, message)
+    }
+
     // ── F2: a closed database must say it is closed ─────────────────────────────────
 
     @Test
