@@ -41,6 +41,21 @@ class SingleInstanceGuardShutdownTest {
     }
 
     @Test
+    fun noLaunchIsAcknowledgedOnceMarkExitingHasReturned() {
+        val lockFile = tempDir.resolve("instance.lock").toFile()
+        val first = assertIs<InstanceAcquireResult.Acquired>(SingleInstanceGuard.acquire(lockFile))
+
+        try {
+            first.handle.markExiting()
+            repeat(10) {
+                assertIs<InstanceAcquireResult.HolderUnresponsive>(SingleInstanceGuard.acquire(lockFile))
+            }
+        } finally {
+            first.handle.close()
+        }
+    }
+
+    @Test
     fun theNewLaunchTakesOverOnceTheClosingHolderReleasesTheLock() {
         val lockFile = tempDir.resolve("instance.lock").toFile()
         val first = assertIs<InstanceAcquireResult.Acquired>(SingleInstanceGuard.acquire(lockFile))
@@ -68,7 +83,7 @@ class SingleInstanceGuardShutdownTest {
             val message = instanceWaitText(reason).message
             assertFalse("Another FocusFlow process" in message, "$reason blames another process: $message")
         }
-        assertTrue("another FocusFlow process" in instanceWaitText(InstanceFailureReason.NO_REPLY).message.lowercase())
+        assertTrue("another focusflow process" in instanceWaitText(InstanceFailureReason.NO_REPLY).message.lowercase())
         assertNotNull(instanceWaitText(null).message)
     }
 }
