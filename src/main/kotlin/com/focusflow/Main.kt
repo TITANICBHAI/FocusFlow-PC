@@ -440,6 +440,11 @@ private fun FocusFlowDesktop(
             startupAttemptInProgress = false
             when (result) {
                 DbInitResult.Ready -> {
+                    // A slow but successful start is the early warning for the "locked after 0
+                    // attempts" bug: report it once so the slow phase is known before it fails.
+                    Database.slowStartupNote()?.let {
+                        reportStartupIssueOnce("database-slow-start", "Database.slowStart", it)
+                    }
                     // The database recovered; do not leave its old error screen
                     // visible while background services finish starting.
                     startup = StartupView.Starting
@@ -472,14 +477,12 @@ private fun FocusFlowDesktop(
                     reportStartupIssueOnce(
                         key = "database-busy",
                         source = "Database.busy",
-                        message = (
-                            if (result.attempts > 0) {
-                                "The database remained locked after ${result.attempts} attempts and ${result.waitedMs}ms."
-                            } else {
-                                "The database startup deadline expired before the first open attempt (${result.waitedMs}ms); nothing was locked."
-                            }
-                            ) + " Phases: ${Database.lastStartupPhaseSummary.ifEmpty { "n/a" }}." +
-                            " Background services were not started; FocusFlow will retry automatically.",
+                        message = com.focusflow.data.startupBusyMessage(
+                            attempts = result.attempts,
+                            waitedMs = result.waitedMs,
+                            phases = Database.lastStartupPhaseSummary,
+                            files = Database.lastStartupFileSummary
+                        ),
                         cause = result.cause
                     )
                     delay(10_000L)
