@@ -50,6 +50,7 @@ internal val CHANGELOG = listOf(
             "FIX" to "A slow start (for example while antivirus scans FocusFlow) no longer wrongly says your data is locked",
             "FIX" to "Focus Launcher: if an app (for example Chrome) doesn't open and you cancel, tapping it again now starts it again instead of waiting on a window that never comes",
             "FIX" to "Focus Launcher: Chrome, Edge, Brave and Vivaldi that were running in the background without a window now get one automatic request for a new window if the first start shows nothing",
+            "FIX" to "Focus Launcher now covers the whole screen on displays that use Windows scaling above 100%, instead of only a corner",
             "FIX" to "Opening FocusFlow twice in quick succession no longer reports a stuck earlier copy",
             "FIX" to "Quitting FocusFlow now always finishes cleanly, so the next start is not blocked by a leftover copy",
             "IMP" to "Every different crash is now reported, and reports include more detail to help us fix problems faster",
