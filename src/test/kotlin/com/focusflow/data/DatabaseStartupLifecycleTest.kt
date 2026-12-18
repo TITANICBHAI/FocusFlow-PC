@@ -144,6 +144,20 @@ class DatabaseStartupLifecycleTest {
     }
 
     @Test
+    fun slowStartupNoteNamesTheNativeSubStepsBeforeTheFileSizes() {
+        val dbFile = tempDir.resolve("slow-native.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        val note = assertNotNull(Database.slowStartupNote(thresholdMs = 0L))
+
+        // CrashReporter keeps the first 240 characters: the new sub-step timings must come before
+        // the file sizes, which are the part that is cut when a report is long.
+        assertTrue("Native: log=" in note, note)
+        assertTrue(note.indexOf("Native:") < note.indexOf("Files:"), note)
+        assertTrue(note.take(240).contains("Native: log="), note)
+    }
+
+    @Test
     fun busyReportKeepsPhasesAndFilesInsideTheTelemetryContextLimit() {
         val message = startupBusyMessage(
             attempts = 0,
