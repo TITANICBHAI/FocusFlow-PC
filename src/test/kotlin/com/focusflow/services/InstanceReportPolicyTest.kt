@@ -47,11 +47,21 @@ class InstanceReportPolicyTest {
     }
 
     @Test
-    fun aHolderThatIsQuittingOrAnExpectedHandoffIsNeverReported() {
-        (1..10).forEach { failures ->
-            assertFalse(shouldReportInstanceFailure(InstanceFailureReason.HOLDER_EXITING, failures))
-            assertFalse(shouldReportInstanceFailure(InstanceFailureReason.HANDOFF_WAIT, failures))
+    fun aHolderThatIsQuittingIsNotReportedDuringANormalQuitAndAHandoffWaitIsNeverReported() {
+        (1..29).forEach { polls ->
+            assertFalse(shouldReportInstanceFailure(InstanceFailureReason.HOLDER_EXITING, polls), "closing, poll $polls")
         }
+        (1..100).forEach { polls ->
+            assertFalse(shouldReportInstanceFailure(InstanceFailureReason.HANDOFF_WAIT, polls), "handoff, poll $polls")
+        }
+    }
+
+    @Test
+    fun aHolderThatStaysInItsClosingStateIsReportedAfterThirtyPolls() {
+        // The closing wait looks again every 1.5 s, so 30 polls is about 45 s. A normal quit takes a
+        // few seconds. v2.0.8 waited for a holder that kept saying "closing" forever and said nothing.
+        assertTrue(shouldReportInstanceFailure(InstanceFailureReason.HOLDER_EXITING, consecutiveFailures = 30))
+        assertTrue(shouldReportInstanceFailure(InstanceFailureReason.HOLDER_EXITING, consecutiveFailures = 31))
     }
 
     @Test
@@ -111,6 +121,19 @@ class InstanceReportPolicyTest {
         assertTrue(text.length <= 240, "${text.length} characters: $text")
         assertTrue("PORT_FILE_WRITE_FAILED (AccessDeniedException)" in text, text)
         assertTrue("elev=? others=? portAge=none" in text, text)
+    }
+
+    @Test
+    fun aStuckClosingHolderIsReportedAsStuckNotAsAnUnavailableLock() {
+        val text = instanceFailureReport(
+            failure = InstanceFailure(InstanceFailureReason.HOLDER_EXITING),
+            environment = InstanceEnvironment(elevated = false, otherFocusFlowProcesses = 1, portFileAgeSeconds = 3_600L),
+            consecutiveFailures = 30
+        )
+
+        assertTrue("still closing" in text, text)
+        assertTrue("portAge=3600s" in text, text)
+        assertTrue(text.length <= 240, text)
     }
 
     @Test

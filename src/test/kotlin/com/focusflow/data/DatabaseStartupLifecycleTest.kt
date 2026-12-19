@@ -144,6 +144,44 @@ class DatabaseStartupLifecycleTest {
     }
 
     @Test
+    fun slowStartupNoteAlsoCoversAStartThatWasSlowOnlyWhileOpeningTheDatabase() {
+        val dbFile = tempDir.resolve("slow-open.db").toFile()
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { holder ->
+            holder.createStatement().use { it.execute("PRAGMA journal_mode=DELETE") }
+            holder.createStatement().use { it.execute("BEGIN EXCLUSIVE") }
+            // Another process holds the database for 1.5 s: the open waits, the pre-open phase does not.
+            val release = Thread {
+                Thread.sleep(1_500)
+                runCatching { holder.createStatement().use { it.execute("ROLLBACK") } }
+            }.also { it.start() }
+            try {
+                val result = Database.init(
+                    dbFile = dbFile,
+                    // Waits either inside SQLite (busy timeout) or between attempts: both end after the hold.
+                    policy = InitPolicy(
+                        busyTimeoutMs = 5_000,
+                        maxAttempts = 20,
+                        backoffMs = List(19) { 200L },
+                        totalDeadlineMs = 20_000
+                    ),
+                    allowRecovery = false
+                )
+                assertIs<DbInitResult.Ready>(result)
+            } finally {
+                release.join()
+            }
+        }
+
+        // v2.0.8 looked only at the pre-open phase (native load + snapshot), so a start that spent
+        // its seconds opening the database was never reported.
+        assertNotNull(
+            Database.slowStartupNote(thresholdMs = 1_000L),
+            "a start that waited 1.5 s to open the database was not reported: ${Database.lastStartupPhaseSummary}"
+        )
+        assertEquals(null, Database.slowStartupNote(thresholdMs = 60_000L))
+    }
+
+    @Test
     fun slowStartupNoteNamesTheNativeSubStepsBeforeTheFileSizes() {
         val dbFile = tempDir.resolve("slow-native.db").toFile()
         assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
