@@ -25,6 +25,7 @@ import com.focusflow.services.instanceFailureReport
 import com.focusflow.services.instanceWaitText
 import com.focusflow.services.shouldReportInstanceFailure
 import com.focusflow.services.RelaunchHandoff
+import com.focusflow.services.SLOW_START_REPORT_SOURCE
 import com.focusflow.services.SingleInstanceGuard
 import com.focusflow.services.StartOnceResult
 import com.focusflow.services.StartupBootstrap
@@ -400,9 +401,11 @@ private fun FocusFlowDesktop(
     }
 
     LaunchedEffect(retryToken) {
-        // Failed attempts in a row that were not "the previous FocusFlow is closing". Decides when
-        // a startup-lock problem is worth a report (see shouldReportInstanceFailure).
+        // Both counters decide when a startup-lock problem is worth a report (see
+        // shouldReportInstanceFailure): failed attempts in a row that were not "the previous
+        // FocusFlow is closing", and polls in a row that were.
         var failedAttempts = 0
+        var closingPolls = 0
         while (true) {
             when (withContext(Dispatchers.IO) { launch.acquire() }) {
                 is InstanceAcquireResult.Acquired -> Unit
@@ -419,15 +422,26 @@ private fun FocusFlowDesktop(
                         continue
                     }
                     startupAttemptInProgress = false
-                    val waitReason = SingleInstanceGuard.lastFailure?.reason
+                    val failure = SingleInstanceGuard.lastFailure
+                    val waitReason = failure?.reason
                     startup = StartupView.WaitingForInstance(waitReason)
                     if (waitReason == InstanceFailureReason.HOLDER_EXITING) {
-                        // Expected while the previous instance quits: no report, and look again soon.
+                        // Expected while the previous instance quits: look again soon. Only a holder
+                        // that still says "closing" after about 45 s is reported, as stuck.
+                        closingPolls++
+                        if (shouldReportInstanceFailure(waitReason, closingPolls)) {
+                            val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
+                            reportStartupIssueOnce(
+                                key = "instance-lock-closing-stuck",
+                                source = "SingleInstanceGuard",
+                                message = instanceFailureReport(failure, environment, closingPolls)
+                            )
+                        }
                         delay(1_500L)
                         continue
                     }
+                    closingPolls = 0
                     failedAttempts++
-                    val failure = SingleInstanceGuard.lastFailure
                     if (shouldReportInstanceFailure(failure?.reason, failedAttempts)) {
                         val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
                         reportStartupIssueOnce(
@@ -466,7 +480,7 @@ private fun FocusFlowDesktop(
                     // A slow but successful start is the early warning for the "locked after 0
                     // attempts" bug: report it once so the slow phase is known before it fails.
                     Database.slowStartupNote()?.let {
-                        reportStartupIssueOnce("database-slow-start", "Database.slowStart", it)
+                        reportStartupIssueOnce("database-slow-start", SLOW_START_REPORT_SOURCE, it)
                     }
                     // The database recovered; do not leave its old error screen
                     // visible while background services finish starting.

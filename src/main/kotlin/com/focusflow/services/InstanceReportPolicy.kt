@@ -3,6 +3,12 @@ package com.focusflow.services
 /** How many failed attempts in a row a "slow or silent holder" reason must last before it is reported. */
 private const val SLOW_HOLDER_ATTEMPTS_BEFORE_REPORT = 3
 
+/**
+ * How many polls in a row (1.5 s apart, so about 45 s) a holder may keep saying "I am closing" before
+ * it is reported as stuck. A normal quit takes a few seconds.
+ */
+private const val STUCK_CLOSING_POLLS_BEFORE_REPORT = 30
+
 /** CrashReporter keeps only this many characters of a report message. */
 private const val REPORT_LIMIT_CHARS = 240
 
@@ -14,13 +20,16 @@ private const val REPORT_LIMIT_CHARS = 240
  * itself in seconds, so it is reported at once. A holder that is merely slow or briefly silent does:
  * v2.0.8 reported every such case after about ten seconds as a "Critical Silent Error", including a
  * FocusFlow that was only slow to start. Those wait for [SLOW_HOLDER_ATTEMPTS_BEFORE_REPORT] failed
- * attempts in a row, about 35 seconds. A holder that says it is quitting, and the expected wait of
- * the administrator relaunch, are never reported.
+ * attempts in a row, about 35 seconds. A holder that says it is quitting is expected to be gone in
+ * seconds; one that still says so after [STUCK_CLOSING_POLLS_BEFORE_REPORT] polls is stuck and is
+ * reported (v2.0.8 waited for it forever and said nothing). The expected wait of the administrator
+ * relaunch is never reported.
  */
 internal fun shouldReportInstanceFailure(reason: InstanceFailureReason?, consecutiveFailures: Int): Boolean =
     when (reason) {
-        InstanceFailureReason.HOLDER_EXITING,
         InstanceFailureReason.HANDOFF_WAIT -> false
+
+        InstanceFailureReason.HOLDER_EXITING -> consecutiveFailures >= STUCK_CLOSING_POLLS_BEFORE_REPORT
 
         InstanceFailureReason.LOCK_DIR_FAILED,
         InstanceFailureReason.LOCK_FILE_OPEN_FAILED,
@@ -44,8 +53,12 @@ internal fun instanceFailureReport(
     environment: InstanceEnvironment,
     consecutiveFailures: Int
 ): String {
-    val head = "Startup lock unavailable (retry $consecutiveFailures). " +
-        "Reason: ${failure?.summary ?: "UNKNOWN"}. Env: ${environment.summary}."
+    val lead = if (failure?.reason == InstanceFailureReason.HOLDER_EXITING) {
+        "Previous FocusFlow still closing after $consecutiveFailures checks."
+    } else {
+        "Startup lock unavailable (retry $consecutiveFailures)."
+    }
+    val head = "$lead Reason: ${failure?.summary ?: "UNKNOWN"}. Env: ${environment.summary}."
     val detail = failure?.detail?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
     if (detail.isEmpty()) return head.take(REPORT_LIMIT_CHARS)
 

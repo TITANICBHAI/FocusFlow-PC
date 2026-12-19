@@ -205,12 +205,18 @@ object Database {
     @Volatile
     private var lastPreOpenMs: Long = 0L
 
+    /** Pre-open phase plus the open phase of the most recent startup: how long until the database was open. */
+    @Volatile
+    private var lastStartupTotalMs: Long = 0L
+
     /**
-     * A one-line note for telemetry when the last startup spent [thresholdMs] or more before the
-     * first open attempt, even though it then succeeded. Null otherwise.
+     * A one-line note for telemetry when the last startup took [thresholdMs] or more to get the
+     * database open (the pre-open phase plus the open phase), even though it then succeeded. Null
+     * otherwise. v2.0.8 looked only at the pre-open phase, so a start that spent its seconds waiting
+     * to open the database was never reported.
      */
     fun slowStartupNote(thresholdMs: Long = SLOW_START_REPORT_MS): String? =
-        if (lastStartupPhaseSummary.isNotEmpty() && lastPreOpenMs >= thresholdMs) {
+        if (lastStartupPhaseSummary.isNotEmpty() && lastStartupTotalMs >= thresholdMs) {
             // The native sub-steps come before the file sizes: CrashReporter keeps only the first
             // 240 characters, and the sizes are the part that was already known to be harmless.
             buildString {
@@ -333,6 +339,7 @@ object Database {
             val openMs = (System.nanoTime() - openStartedNs) / 1_000_000L
             lastStartupPhaseSummary = "native=${nativeMs}ms snapshot=${snapshotMs}ms preOpen=${preOpenMs}ms open=${openMs}ms"
             lastPreOpenMs = preOpenMs
+            lastStartupTotalMs = preOpenMs + openMs
             if (preOpenMs >= SLOW_PRE_OPEN_LOG_MS) {
                 logDatabaseMessage(dbFile, "Slow database pre-open phase: $lastStartupPhaseSummary")
             }
@@ -479,6 +486,7 @@ object Database {
         lastStartupFileSummary = ""
         lastNativeTimingSummary = ""
         lastPreOpenMs = 0L
+        lastStartupTotalMs = 0L
         _startupState.value = DbStartupState.NotStarted
         recoveryFileOpsForTest = null
         dataSourceFactoryForTest = null

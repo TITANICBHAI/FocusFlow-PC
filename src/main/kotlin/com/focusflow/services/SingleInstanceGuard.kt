@@ -218,12 +218,49 @@ object SingleInstanceGuard {
             runCatching { server?.close() }
             runCatching { lock?.release() }
             runCatching { channel?.close() }
-            val detail = when (stage) {
-                InstanceFailureReason.LOCK_FILE_OPEN_FAILED -> FileAccessDiagnostics.describe(lockFile)
-                InstanceFailureReason.PORT_FILE_WRITE_FAILED -> FileAccessDiagnostics.describe(portFileFor(lockFile))
-                else -> null
+            if (stage == InstanceFailureReason.LOCK_FILE_OPEN_FAILED) {
+                return lockFileUnusable(lockFile, failure, requestShowIfHeld, handshakeAttempts)
+            }
+            val detail = if (stage == InstanceFailureReason.PORT_FILE_WRITE_FAILED) {
+                FileAccessDiagnostics.describe(portFileFor(lockFile))
+            } else {
+                null
             }
             return unresponsive(stage, failure, detail)
+        }
+    }
+
+    /**
+     * The lock file could not be opened. That does not prove that nobody runs FocusFlow: a file that is
+     * being deleted, a permission entry or a security tool can refuse every open of that name while a
+     * FocusFlow that already holds the lock still answers on its handoff port. v2.0.8 gave up on the
+     * lock, showed "waiting", and the next watchdog start did the same, for over an hour on one PC.
+     *
+     * So ask the port first, the same question a launch asks when it finds the lock held: a FocusFlow
+     * that answers is the running instance (this launch hands over to it), one that says it is closing
+     * is the normal closing wait, and otherwise the failure stays a lock-file problem and records what
+     * the question found. The elevation handoff child never asks: it waits for its parent instead.
+     */
+    private fun lockFileUnusable(
+        lockFile: File,
+        failure: Exception,
+        requestShowIfHeld: Boolean,
+        handshakeAttempts: Int
+    ): InstanceAcquireResult {
+        val facts = FileAccessDiagnostics.describe(lockFile)
+        if (!requestShowIfHeld) return unresponsive(InstanceFailureReason.LOCK_FILE_OPEN_FAILED, failure, facts)
+
+        val attempts = handshakeAttempts.coerceIn(1, LOCK_OPEN_HANDSHAKE_ATTEMPTS)
+        val handshake = requestShowWithRetry(portFileFor(lockFile), attempts)
+        return when {
+            handshake == null -> InstanceAcquireResult.AlreadyRunning
+            handshake.reason == InstanceFailureReason.HOLDER_EXITING ->
+                unresponsive(InstanceFailureReason.HOLDER_EXITING)
+            else -> unresponsive(
+                InstanceFailureReason.LOCK_FILE_OPEN_FAILED,
+                failure,
+                "$facts; handshake=${handshake.reason.name}"
+            )
         }
     }
 
@@ -323,5 +360,7 @@ object SingleInstanceGuard {
     private const val HANDOFF_TIMEOUT_MS = 1_000
     private const val SERVER_RETRY_MS = 50L
     private const val DEFAULT_HANDSHAKE_ATTEMPTS = 4
+    /** When the lock file cannot be opened there is no holder to wait for: ask twice at most. */
+    private const val LOCK_OPEN_HANDSHAKE_ATTEMPTS = 2
     private const val HANDSHAKE_RETRY_DELAY_MS = 250L
 }

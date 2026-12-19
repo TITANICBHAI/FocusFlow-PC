@@ -16,12 +16,14 @@ internal fun instanceWaitText(reason: InstanceFailureReason?): InstanceWaitText 
     )
     InstanceFailureReason.LOCK_DIR_FAILED, InstanceFailureReason.LOCK_FILE_OPEN_FAILED -> InstanceWaitText(
         "FocusFlow cannot reach its startup lock",
-        "FocusFlow could not create or open its startup lock file. No other FocusFlow is involved. This window will retry automatically.",
+        "FocusFlow could not create or open its startup lock file, so it has not started and is not blocking anything yet. " +
+            "No other FocusFlow answered. This window will retry automatically.",
         "Reason: ${reason.name}. Check that the FocusFlow data folder is writable and that antivirus is not blocking it."
     )
     InstanceFailureReason.SERVER_BIND_FAILED, InstanceFailureReason.PORT_FILE_WRITE_FAILED -> InstanceWaitText(
         "FocusFlow cannot finish its startup check",
-        "FocusFlow took its startup lock but could not open its local handoff port. No other FocusFlow is involved. This window will retry automatically.",
+        "FocusFlow took its startup lock but could not open its local handoff port, so it has not started and is not blocking anything yet. " +
+            "No other FocusFlow is involved. This window will retry automatically.",
         "Reason: ${reason.name}. A firewall or security tool may be blocking local loopback sockets."
     )
     InstanceFailureReason.HANDOFF_WAIT -> InstanceWaitText(
