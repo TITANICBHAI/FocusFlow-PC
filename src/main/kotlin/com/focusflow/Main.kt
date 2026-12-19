@@ -19,8 +19,11 @@ import com.focusflow.services.FocusSessionService
 import com.focusflow.services.AppLifecycle
 import com.focusflow.services.BackupRecoveryService
 import com.focusflow.services.InstanceAcquireResult
+import com.focusflow.services.InstanceEnvironment
 import com.focusflow.services.InstanceFailureReason
+import com.focusflow.services.instanceFailureReport
 import com.focusflow.services.instanceWaitText
+import com.focusflow.services.shouldReportInstanceFailure
 import com.focusflow.services.RelaunchHandoff
 import com.focusflow.services.SingleInstanceGuard
 import com.focusflow.services.StartOnceResult
@@ -397,6 +400,9 @@ private fun FocusFlowDesktop(
     }
 
     LaunchedEffect(retryToken) {
+        // Failed attempts in a row that were not "the previous FocusFlow is closing". Decides when
+        // a startup-lock problem is worth a report (see shouldReportInstanceFailure).
+        var failedAttempts = 0
         while (true) {
             when (withContext(Dispatchers.IO) { launch.acquire() }) {
                 is InstanceAcquireResult.Acquired -> Unit
@@ -420,13 +426,16 @@ private fun FocusFlowDesktop(
                         delay(1_500L)
                         continue
                     }
-                    reportStartupIssueOnce(
-                        key = "instance-lock-unresponsive",
-                        source = "SingleInstanceGuard",
-                        message = "FocusFlow could not take or reach the startup lock. Reason: " +
-                            "${SingleInstanceGuard.lastFailure?.summary ?: "UNKNOWN"}. " +
-                            "Only some reasons mean another FocusFlow process exists; it will keep retrying every 10 seconds."
-                    )
+                    failedAttempts++
+                    val failure = SingleInstanceGuard.lastFailure
+                    if (shouldReportInstanceFailure(failure?.reason, failedAttempts)) {
+                        val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
+                        reportStartupIssueOnce(
+                            key = "instance-lock-${failure?.reason?.name ?: "unknown"}",
+                            source = "SingleInstanceGuard",
+                            message = instanceFailureReport(failure, environment, failedAttempts)
+                        )
+                    }
                     delay(10_000L)
                     continue
                 }

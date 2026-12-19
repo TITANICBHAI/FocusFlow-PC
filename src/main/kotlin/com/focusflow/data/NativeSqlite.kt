@@ -57,6 +57,61 @@ internal class NativeSqliteUnavailableException(
     }
 }
 
+/**
+ * Wall-clock cost of each sub-step of the last real native-library load, in milliseconds.
+ *
+ * v2.0.8 reported "native=6100ms" for the whole phase, which is five different things: setting up
+ * the sqlite-jdbc log, reading the library out of the jar, extracting or verifying it on disk,
+ * loading it, and sqlite-jdbc's own initialization. Durations and one flag only: no paths.
+ */
+internal data class NativeLoadTimings(
+    val logSetupMs: Long,
+    val resourceReadMs: Long,
+    val installMs: Long,
+    /** True when the library file was already on disk, false when it was written; null when sqlite-jdbc's default loader did the work. */
+    val installReused: Boolean?,
+    val systemLoadMs: Long,
+    val jdbcInitMs: Long
+) {
+    /** "log=3 read=12 install=5900(reused) load=40 init=130". */
+    val summary: String
+        get() = buildString {
+            append("log=").append(logSetupMs)
+            append(" read=").append(resourceReadMs)
+            if (installReused != null) {
+                append(" install=").append(installMs).append(if (installReused) "(reused)" else "(new)")
+                append(" load=").append(systemLoadMs)
+            }
+            append(" init=").append(jdbcInitMs)
+        }
+}
+
+private class LoadSteps(val logSetupMs: Long) {
+    var resourceReadMs = 0L
+    var installMs = 0L
+    var systemLoadMs = 0L
+    var jdbcInitMs = 0L
+    var lastInstallReused: Boolean? = null
+
+    fun toTimings(viaCandidate: Boolean) = NativeLoadTimings(
+        logSetupMs = logSetupMs,
+        resourceReadMs = resourceReadMs,
+        installMs = installMs,
+        installReused = if (viaCandidate) lastInstallReused else null,
+        systemLoadMs = systemLoadMs,
+        jdbcInitMs = jdbcInitMs
+    )
+}
+
+private inline fun <T> timedStep(record: (Long) -> Unit, block: () -> T): T {
+    val startedNs = System.nanoTime()
+    try {
+        return block()
+    } finally {
+        record((System.nanoTime() - startedNs) / 1_000_000L)
+    }
+}
+
 private class SanitizedNativeLoadFailure(
     originalClass: String,
     message: String
@@ -77,9 +132,19 @@ internal object NativeSqlite {
     @Volatile
     internal var testHooksForTest: NativeSqliteTestHooks? = null
 
+    /**
+     * Sub-step timings of the most recent real load (not of a call answered from the cache), or
+     * null before the first one. Read by the startup report.
+     */
+    @Volatile
+    internal var lastLoadTimings: NativeLoadTimings? = null
+        private set
+
     @Synchronized
     fun ensureLoaded(): NativeSqliteStatus {
+        val logStartedNs = System.nanoTime()
         SqliteJdbcLogCapture.install()
+        val steps = LoadSteps(logSetupMs = (System.nanoTime() - logStartedNs) / 1_000_000L)
         val hooks = testHooksForTest
         val canReuseLoadedStatus = hooks == null || hooks.cacheSuccessfulLoad
         if (canReuseLoadedStatus) loadedStatus?.let { return it }
@@ -88,6 +153,7 @@ internal object NativeSqlite {
         val attempts = mutableListOf<NativeSqliteLoadAttempt>()
         var resource: NativeSqliteResource? = null
         var resourceFailure: Throwable? = null
+        val readStartedNs = System.nanoTime()
         try {
             resource = hooks?.resource ?: readNativeResource()
         } catch (cancelled: CancellationException) {
@@ -97,21 +163,24 @@ internal object NativeSqlite {
         } catch (failure: Throwable) {
             resourceFailure = failure
         }
+        steps.resourceReadMs = (System.nanoTime() - readStartedNs) / 1_000_000L
 
         val candidates = hooks?.candidates ?: defaultCandidates(resource?.directoryPath)
         candidates.forEach { candidate ->
-            val (attempt, loaded) = attemptCandidate(candidate, resource, resourceFailure, hooks)
+            val (attempt, loaded) = attemptCandidate(candidate, resource, resourceFailure, hooks, steps)
             attempts += attempt
             if (loaded != null) {
                 val result = loaded.copy(attempts = attempts.toList())
                 if (canReuseLoadedStatus) loadedStatus = result
+                lastLoadTimings = steps.toTimings(viaCandidate = true)
                 return result
             }
         }
 
-        val fallback = attemptDefaultLoader(attempts, hooks)
+        val fallback = attemptDefaultLoader(attempts, hooks, steps)
         if (fallback != null) {
             if (canReuseLoadedStatus) loadedStatus = fallback
+            lastLoadTimings = steps.toTimings(viaCandidate = false)
             return fallback
         }
 
@@ -179,7 +248,8 @@ internal object NativeSqlite {
         candidate: NativeSqliteCandidate,
         resource: NativeSqliteResource?,
         resourceFailure: Throwable?,
-        hooks: NativeSqliteTestHooks?
+        hooks: NativeSqliteTestHooks?,
+        steps: LoadSteps
     ): Pair<NativeSqliteLoadAttempt, NativeSqliteStatus.Loaded?> {
         val directory = candidate.directory.toPath().toAbsolutePath().normalize()
         var directoryExisted = false
@@ -201,11 +271,14 @@ internal object NativeSqlite {
                 "Could not read the SQLite native resource",
                 resourceFailure
             )
-            val extracted = NativeSqliteFileStore.install(
-                directory.toFile(),
-                availableResource.fileName,
-                availableResource.bytes
-            )
+            val extracted = timedStep({ steps.installMs += it }) {
+                NativeSqliteFileStore.install(
+                    directory.toFile(),
+                    availableResource.fileName,
+                    availableResource.bytes
+                )
+            }
+            steps.lastInstallReused = extracted.reused
             extraction = if (extracted.reused) {
                 "reused ${extracted.file.name} (SHA-256 ${extracted.sha256})"
             } else {
@@ -219,16 +292,19 @@ internal object NativeSqlite {
                 null
             }
             try {
-                if (hooks?.systemLoad != null) {
-                    hooks.systemLoad.invoke(extracted.file.absolutePath)
-                } else {
-                    System.load(extracted.file.absolutePath)
-                    System.setProperty("org.sqlite.lib.path", directory.toString())
-                    System.setProperty("org.sqlite.lib.name", extracted.file.name)
+                timedStep({ steps.systemLoadMs += it }) {
+                    if (hooks?.systemLoad != null) {
+                        hooks.systemLoad.invoke(extracted.file.absolutePath)
+                    } else {
+                        System.load(extracted.file.absolutePath)
+                        System.setProperty("org.sqlite.lib.path", directory.toString())
+                        System.setProperty("org.sqlite.lib.name", extracted.file.name)
+                    }
                 }
 
-                val initialized = hooks?.candidateInitialize?.invoke()
-                    ?: SQLiteJDBCLoader.initialize()
+                val initialized = timedStep({ steps.jdbcInitMs += it }) {
+                    hooks?.candidateInitialize?.invoke() ?: SQLiteJDBCLoader.initialize()
+                }
                 if (!initialized) {
                     throw IOException("sqlite-jdbc did not confirm the loaded native library")
                 }
@@ -279,7 +355,8 @@ internal object NativeSqlite {
 
     private fun attemptDefaultLoader(
         attempts: MutableList<NativeSqliteLoadAttempt>,
-        hooks: NativeSqliteTestHooks?
+        hooks: NativeSqliteTestHooks?,
+        steps: LoadSteps
     ): NativeSqliteStatus.Loaded? {
         val defaultDirectory = System.getProperty("org.sqlite.tmpdir")
             ?.takeIf(String::isNotBlank)
@@ -292,8 +369,9 @@ internal object NativeSqlite {
         try {
             directoryExisted = Files.isDirectory(directory)
             writable = directoryExisted && Files.isWritable(directory)
-            val initialized = hooks?.defaultInitialize?.invoke()
-                ?: SQLiteJDBCLoader.initialize()
+            val initialized = timedStep({ steps.jdbcInitMs += it }) {
+                hooks?.defaultInitialize?.invoke() ?: SQLiteJDBCLoader.initialize()
+            }
             if (!initialized) throw IOException("sqlite-jdbc default loader returned false")
 
             val attempt = NativeSqliteLoadAttempt(

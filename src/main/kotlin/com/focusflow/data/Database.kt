@@ -193,6 +193,15 @@ object Database {
     var lastStartupFileSummary: String = ""
         private set
 
+    /**
+     * Sub-step timings of the native-library load of the most recent startup ("log=3 read=12
+     * install=5900(reused) load=40 init=130"), empty when the load was not part of it. Durations
+     * only. v2.0.8 reported the whole 6 seconds as one "native" number.
+     */
+    @Volatile
+    var lastNativeTimingSummary: String = ""
+        private set
+
     @Volatile
     private var lastPreOpenMs: Long = 0L
 
@@ -202,7 +211,15 @@ object Database {
      */
     fun slowStartupNote(thresholdMs: Long = SLOW_START_REPORT_MS): String? =
         if (lastStartupPhaseSummary.isNotEmpty() && lastPreOpenMs >= thresholdMs) {
-            "Database startup was slow but succeeded. Phases: $lastStartupPhaseSummary. Files: $lastStartupFileSummary."
+            // The native sub-steps come before the file sizes: CrashReporter keeps only the first
+            // 240 characters, and the sizes are the part that was already known to be harmless.
+            buildString {
+                append("Database startup was slow but succeeded. Phases: ").append(lastStartupPhaseSummary).append('.')
+                if (lastNativeTimingSummary.isNotEmpty()) {
+                    append(" Native: ").append(lastNativeTimingSummary).append('.')
+                }
+                append(" Files: ").append(lastStartupFileSummary).append('.')
+            }
         } else null
 
     private fun sidecarSizeSummary(dbFile: File): String {
@@ -279,6 +296,7 @@ object Database {
             val dbDir = dbFile.absoluteFile.parentFile ?: File(".")
             val initStartedNs = System.nanoTime()
             lastStartupFileSummary = sidecarSizeSummary(dbFile)
+            lastNativeTimingSummary = ""
             if (!dbDir.exists() && !dbDir.mkdirs()) {
                 return finishFailed(IOException("Could not create database directory: $dbDir"), dbFile)
             }
@@ -291,6 +309,7 @@ object Database {
                     is NativeSqliteStatus.Unavailable ->
                         return finishFailed(nativeStatus.failure, dbFile)
                 }
+                lastNativeTimingSummary = NativeSqlite.lastLoadTimings?.summary.orEmpty()
             }
             val nativeDoneNs = System.nanoTime()
 
@@ -458,6 +477,7 @@ object Database {
         closedAfterOpen = false
         lastStartupPhaseSummary = ""
         lastStartupFileSummary = ""
+        lastNativeTimingSummary = ""
         lastPreOpenMs = 0L
         _startupState.value = DbStartupState.NotStarted
         recoveryFileOpsForTest = null
