@@ -20,6 +20,7 @@ import com.focusflow.services.AppLifecycle
 import com.focusflow.services.BackupRecoveryService
 import com.focusflow.services.InstanceAcquireResult
 import com.focusflow.services.InstanceEnvironment
+import com.focusflow.services.InstanceFailure
 import com.focusflow.services.InstanceFailureReason
 import com.focusflow.services.instanceFailureReport
 import com.focusflow.services.instanceWaitText
@@ -256,6 +257,21 @@ private fun FocusFlowDesktop(
         }
     }
 
+    /**
+     * A startup-lock report, built only the first time its [key] is seen: the environment facts
+     * walk the process list, which is not worth repeating on every retry of a problem that was
+     * already reported.
+     */
+    suspend fun reportInstanceFailureOnce(key: String, failure: InstanceFailure?, attempts: Int) {
+        if (key in reportedStartupIssues) return
+        val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
+        reportStartupIssueOnce(
+            key = key,
+            source = "SingleInstanceGuard",
+            message = instanceFailureReport(failure, environment, attempts)
+        )
+    }
+
     val windowState = rememberWindowState(
         width = 1100.dp,
         height = 720.dp,
@@ -430,12 +446,7 @@ private fun FocusFlowDesktop(
                         // that still says "closing" after about 45 s is reported, as stuck.
                         closingPolls++
                         if (shouldReportInstanceFailure(waitReason, closingPolls)) {
-                            val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
-                            reportStartupIssueOnce(
-                                key = "instance-lock-closing-stuck",
-                                source = "SingleInstanceGuard",
-                                message = instanceFailureReport(failure, environment, closingPolls)
-                            )
+                            reportInstanceFailureOnce("instance-lock-closing-stuck", failure, closingPolls)
                         }
                         delay(1_500L)
                         continue
@@ -443,11 +454,10 @@ private fun FocusFlowDesktop(
                     closingPolls = 0
                     failedAttempts++
                     if (shouldReportInstanceFailure(failure?.reason, failedAttempts)) {
-                        val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
-                        reportStartupIssueOnce(
-                            key = "instance-lock-${failure?.reason?.name ?: "unknown"}",
-                            source = "SingleInstanceGuard",
-                            message = instanceFailureReport(failure, environment, failedAttempts)
+                        reportInstanceFailureOnce(
+                            "instance-lock-${failure?.reason?.name ?: "unknown"}",
+                            failure,
+                            failedAttempts
                         )
                     }
                     delay(10_000L)
