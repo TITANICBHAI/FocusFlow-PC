@@ -731,10 +731,11 @@ object CrashReporter {
 
     /**
      * Title and embed colour of a [reportCritical] message. A database start that was slow but
-     * succeeded is not an error; v2.0.8 sent it as a "Critical Silent Error".
+     * succeeded is not an error; v2.0.8 sent it as a "Critical Silent Error". Background services
+     * that were slow to start (v2.0.9) are the same kind of note.
      */
     private fun criticalLabel(source: String): CriticalLabel =
-        if (source == SLOW_START_REPORT_SOURCE) {
+        if (source == SLOW_START_REPORT_SOURCE || source == SLOW_SERVICES_REPORT_SOURCE) {
             CriticalLabel("🟡 Slow Startup", 16763904)
         } else {
             CriticalLabel("🟠 Critical Silent Error", 16744272)

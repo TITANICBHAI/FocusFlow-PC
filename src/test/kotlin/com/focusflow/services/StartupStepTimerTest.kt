@@ -74,17 +74,29 @@ class StartupStepTimerTest {
         val clock = FakeClock()
         val timer = timer(clock)
         timer.step("AutoBackupService.start") { clock.advanceMs(100) }
-        timer.step("WatchdogInstaller.install") { clock.advanceMs(2_100) }
+        timer.step("WatchdogInstaller.install") { clock.advanceMs(3_100) }
         timer.step("NetworkBlocker.syncFromFirewall") { clock.advanceMs(1_500) }
         timer.step("ProcessMonitor.start") { clock.advanceMs(300) }
 
+        // Exactly the default bar (5 s): it is inclusive, so this start is reported.
         val note = assertNotNull(timer.slowNote())
 
-        assertTrue("took 4000ms" in note, note)
-        val watchdog = note.indexOf("WatchdogInstaller.install=2100ms")
+        assertTrue("took 5000ms" in note, note)
+        val watchdog = note.indexOf("WatchdogInstaller.install=3100ms")
         val firewall = note.indexOf("NetworkBlocker.syncFromFirewall=1500ms")
         val monitor = note.indexOf("ProcessMonitor.start=300ms")
         assertTrue(watchdog in 0 until firewall && firewall < monitor, note)
+    }
+
+    @Test
+    fun aStartJustUnderTheDefaultBarIsNotReportedSoSlowMachinesDoNotFloodTheReports() {
+        val clock = FakeClock()
+        val timer = timer(clock)
+        timer.step("WatchdogInstaller.install") { clock.advanceMs(2_900) }
+        timer.step("NetworkBlocker.syncFromFirewall") { clock.advanceMs(2_099) }
+
+        assertNull(timer.slowNote(), "4999 ms in total is below the 5000 ms bar")
+        assertEquals(5_000L, SLOW_SERVICES_REPORT_MS)
     }
 
     @Test

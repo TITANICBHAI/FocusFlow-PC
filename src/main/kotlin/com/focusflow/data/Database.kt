@@ -141,6 +141,10 @@ object Database {
     private const val SLOW_PRE_OPEN_LOG_MS = 2_000L
     private const val SLOW_START_REPORT_MS = 5_000L
 
+    /** Copying the -wal/-shm files before opening is tried this many times, this far apart. */
+    private const val SNAPSHOT_COPY_TRIES = 10
+    private const val SNAPSHOT_COPY_PAUSE_MS = 200L
+
     internal const val UPDATE_DAILY_FOCUS_MINUTES_SQL =
         "SELECT COALESCE(SUM(actual_minutes), 0) FROM focus_sessions WHERE start_time >= ? AND start_time < ? AND actual_minutes > 0"
     internal const val SESSIONS_IN_DATE_RANGE_SQL =
@@ -202,6 +206,15 @@ object Database {
     var lastNativeTimingSummary: String = ""
         private set
 
+    /**
+     * How many times SQLite was asked to open the database in the most recent startup: 1 when the
+     * first try worked, more when it had to wait for a lock. 0 until [init] has made a try. A count
+     * only, for the slow-start report: v2.0.8 gave the time but not whether it was one slow try or
+     * several short ones.
+     */
+    @Volatile
+    private var lastOpenTries: Int = 0
+
     @Volatile
     private var lastPreOpenMs: Long = 0L
 
@@ -223,6 +236,9 @@ object Database {
                 append("Database startup was slow but succeeded. Phases: ").append(lastStartupPhaseSummary).append('.')
                 if (lastNativeTimingSummary.isNotEmpty()) {
                     append(" Native: ").append(lastNativeTimingSummary).append('.')
+                }
+                if (lastOpenTries > 0) {
+                    append(" Open tries: ").append(lastOpenTries).append('.')
                 }
                 append(" Files: ").append(lastStartupFileSummary).append('.')
             }
@@ -303,6 +319,7 @@ object Database {
             val initStartedNs = System.nanoTime()
             lastStartupFileSummary = sidecarSizeSummary(dbFile)
             lastNativeTimingSummary = ""
+            lastOpenTries = 0
             if (!dbDir.exists() && !dbDir.mkdirs()) {
                 return finishFailed(IOException("Could not create database directory: $dbDir"), dbFile)
             }
@@ -337,6 +354,7 @@ object Database {
 
             val first = openWithRetries(dbFile, policy, openStartedNs)
             val openMs = (System.nanoTime() - openStartedNs) / 1_000_000L
+            lastOpenTries = first.attempts
             lastStartupPhaseSummary = "native=${nativeMs}ms snapshot=${snapshotMs}ms preOpen=${preOpenMs}ms open=${openMs}ms"
             lastPreOpenMs = preOpenMs
             lastStartupTotalMs = preOpenMs + openMs
@@ -348,17 +366,23 @@ object Database {
                 return finishReady()
             }
 
+            val failure = first as OpenResult.Failure
+            val kind = failure.kind
+            if (kind == SqliteFailureKind.BUSY || kind == SqliteFailureKind.LOCKED) {
+                // Another copy of FocusFlow (or a tool) is using the database. Its files are not ours
+                // to put back: restoring the startup snapshot over a live WAL either fails on Windows
+                // (a plain wait became "Database unavailable", which is not retried by itself) or
+                // would replace what the other copy wrote since. Nothing was recovered, so there is
+                // nothing to undo. Only FocusFlow's own snapshot copies are removed.
+                cleanupSidecarSnapshots(sidecarSnapshots)
+                return finishBusy(failure, openStartedNs, dbFile)
+            }
+
             val sidecarRestoreFailure = restoreSidecarSnapshots(sidecarSnapshots)
             if (sidecarRestoreFailure != null) {
                 return finishFailed(sidecarRestoreFailure, dbFile)
             }
             cleanupSidecarSnapshots(sidecarSnapshots)
-
-            val failure = first as OpenResult.Failure
-            val kind = failure.kind
-            if (kind == SqliteFailureKind.BUSY || kind == SqliteFailureKind.LOCKED) {
-                return finishBusy(failure, openStartedNs, dbFile)
-            }
 
             if (kind != SqliteFailureKind.CORRUPT && kind != SqliteFailureKind.NOTADB) {
                 return finishFailed(failure.cause, dbFile)
@@ -379,7 +403,7 @@ object Database {
             val recoveryOpenStartedNs = System.nanoTime()
             val afterRecovery = openWithRetries(dbFile, policy, recoveryOpenStartedNs)
             return when (afterRecovery) {
-                OpenResult.Ready -> finishReady()
+                is OpenResult.Ready -> finishReady()
                 is OpenResult.Failure -> when (afterRecovery.kind) {
                     SqliteFailureKind.BUSY, SqliteFailureKind.LOCKED -> finishBusy(afterRecovery, recoveryOpenStartedNs, dbFile)
                     else -> finishFailed(afterRecovery.cause, dbFile)
@@ -485,6 +509,7 @@ object Database {
         lastStartupPhaseSummary = ""
         lastStartupFileSummary = ""
         lastNativeTimingSummary = ""
+        lastOpenTries = 0
         lastPreOpenMs = 0L
         lastStartupTotalMs = 0L
         _startupState.value = DbStartupState.NotStarted
@@ -522,19 +547,50 @@ object Database {
         LocalDate.parse(date, dateFmt).plusDays(1).format(dateFmt)
 
     private sealed interface OpenResult {
-        data object Ready : OpenResult
+        /** How many times SQLite was asked to open the file (1 when the first try worked). */
+        val attempts: Int
+
+        data class Ready(override val attempts: Int) : OpenResult
         data class Failure(
             val cause: Throwable,
             val kind: SqliteFailureKind,
-            val attempts: Int,
+            override val attempts: Int,
             val waitedMs: Long
         ) : OpenResult
     }
 
     private data class SidecarSnapshot(val original: File, val snapshot: File?)
 
+    /**
+     * Copies the -wal and -shm files before the first open attempt. While another copy of FocusFlow
+     * is inside a write, its -shm file is locked and cannot be read (Windows: "another process has
+     * locked a portion of the file"), and a copy taken while it writes does not match its original.
+     * Both are over in a moment, so the copy is tried again a few times (about 2 seconds at most)
+     * before it counts as a failure. v2.0.8 gave up at once with "Database unavailable", which is
+     * not retried by itself.
+     */
     private fun captureSidecarSnapshots(dbFile: File): Pair<List<SidecarSnapshot>, Throwable?> {
+        var failure: Throwable? = null
+        for (attempt in 1..SNAPSHOT_COPY_TRIES) {
+            val (snapshots, attemptFailure) = captureSidecarSnapshotsOnce(dbFile)
+            if (attemptFailure == null) return snapshots to null
+            failure = attemptFailure
+            if (attempt < SNAPSHOT_COPY_TRIES) {
+                try {
+                    Thread.sleep(SNAPSHOT_COPY_PAUSE_MS)
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+        return emptyList<SidecarSnapshot>() to failure
+    }
+
+    private fun captureSidecarSnapshotsOnce(dbFile: File): Pair<List<SidecarSnapshot>, Throwable?> {
         val snapshots = mutableListOf<SidecarSnapshot>()
+        // The copy that is being made when a failure happens is not in [snapshots] yet.
+        var unfinished: File? = null
         val runId = UUID.randomUUID().toString()
         try {
             listOf(File("${dbFile.absolutePath}-wal"), File("${dbFile.absolutePath}-shm")).forEach { sidecar ->
@@ -542,6 +598,7 @@ object Database {
                     snapshots += SidecarSnapshot(sidecar, null)
                 } else {
                     val snapshot = File(sidecar.parentFile, ".${sidecar.name}.startup_$runId")
+                    unfinished = snapshot
                     Files.copy(sidecar.toPath(), snapshot.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
                     if (sidecar.length() != snapshot.length() ||
                         !sha256(sidecar).contentEquals(sha256(snapshot))
@@ -549,11 +606,13 @@ object Database {
                         throw IOException("Could not verify startup snapshot for ${sidecar.name}")
                     }
                     snapshots += SidecarSnapshot(sidecar, snapshot)
+                    unfinished = null
                 }
             }
             return snapshots to null
         } catch (failure: Exception) {
             cleanupSidecarSnapshots(snapshots)
+            unfinished?.let { partial -> runCatching { Files.deleteIfExists(partial.toPath()) } }
             return emptyList<SidecarSnapshot>() to failure
         }
     }
@@ -606,7 +665,7 @@ object Database {
             val effectiveBusyTimeoutMs = (if (remainingMs > 0L) minOf(policy.busyTimeoutMs.toLong(), remainingMs) else policy.busyTimeoutMs.toLong())
                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             val failure = tryOpenAndMigrate(dbFile, effectiveBusyTimeoutMs)
-            if (failure == null) return OpenResult.Ready
+            if (failure == null) return OpenResult.Ready(attempt)
 
             val kind = (failure as? SQLException)?.let(::classifySqliteFailure)
                 ?: SqliteFailureKind.OTHER

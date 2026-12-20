@@ -26,6 +26,7 @@ import com.focusflow.services.instanceFailureReport
 import com.focusflow.services.instanceWaitText
 import com.focusflow.services.shouldReportInstanceFailure
 import com.focusflow.services.RelaunchHandoff
+import com.focusflow.services.SLOW_SERVICES_REPORT_SOURCE
 import com.focusflow.services.SLOW_START_REPORT_SOURCE
 import com.focusflow.services.SingleInstanceGuard
 import com.focusflow.services.StartOnceResult
@@ -36,6 +37,7 @@ import com.focusflow.services.UninstallWizard
 import com.focusflow.services.UninstallWizardFlag
 import com.focusflow.services.WindowsUninstallRegistration
 import com.focusflow.ui.launcher.LauncherWindowHost
+import com.focusflow.ui.startup.StartingNotice
 import com.focusflow.ui.startup.StartupGateWindow
 import java.awt.Desktop
 import java.awt.EventQueue
@@ -229,6 +231,10 @@ private fun FocusFlowDesktop(
     var startupAttemptInProgress by remember { mutableStateOf(false) }
     var startupReportPath by remember { mutableStateOf<String?>(null) }
     var windowVisible by remember { mutableStateOf(true) }
+    // A normal start shows no window (see StartupWindowPolicy.kt); one that is still going after a
+    // few seconds shows a notice that can be hidden. Both are only meaningful while starting.
+    var slowStartNoticeDue by remember { mutableStateOf(false) }
+    var startingElapsedSeconds by remember { mutableLongStateOf(0L) }
     val reportedStartupIssues = remember { mutableSetOf<String>() }
 
     val dbStartupState by Database.startupState.collectAsState()
@@ -412,8 +418,16 @@ private fun FocusFlowDesktop(
     }
 
     LaunchedEffect(Unit) {
-        if (launch.showPending.getAndSet(false)) windowVisible = true
-        launch.showRequests.collect { windowVisible = true }
+        // Somebody started FocusFlow again while it was still starting: show the notice at once
+        // rather than after the delay. That second start is what "nothing happens" looks like.
+        if (launch.showPending.getAndSet(false)) {
+            windowVisible = true
+            if (startup is StartupView.Starting) slowStartNoticeDue = true
+        }
+        launch.showRequests.collect {
+            windowVisible = true
+            if (startup is StartupView.Starting) slowStartNoticeDue = true
+        }
     }
 
     LaunchedEffect(retryToken) {
@@ -505,6 +519,10 @@ private fun FocusFlowDesktop(
                         StartOnceResult.Started, StartOnceResult.AlreadyStarted -> {
                             startupAttemptInProgress = false
                             startup = StartupView.Ready
+                            // Steps and milliseconds only. Nothing is reported for a normal start.
+                            StartupBootstrap.slowServicesNote()?.let {
+                                reportStartupIssueOnce("services-slow-start", SLOW_SERVICES_REPORT_SOURCE, it)
+                            }
                         }
                         is StartOnceResult.Failed -> {
                             startupAttemptInProgress = false
@@ -570,6 +588,32 @@ private fun FocusFlowDesktop(
         windowVisible = if (ready) !launcherActive else true
     }
 
+    // Counts how long a start has been going, to know when to show the notice and what it says.
+    // Only ever sets the "due" flag; it is cleared when the start is over.
+    val startingView = startup is StartupView.Starting
+    LaunchedEffect(startingView) {
+        if (!startingView) {
+            slowStartNoticeDue = false
+            startingElapsedSeconds = 0L
+            return@LaunchedEffect
+        }
+        val startedNs = System.nanoTime()
+        while (true) {
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            startingElapsedSeconds = elapsedMs / 1_000L
+            if (elapsedMs >= SLOW_START_WINDOW_DELAY_MS) slowStartNoticeDue = true
+            delay(500L)
+        }
+    }
+
+    // A failure screen is the only way anyone learns FocusFlow is not protecting them: it comes back
+    // even if the starting notice before it was hidden.
+    LaunchedEffect(startup) {
+        if (startupFailureNeedsWindow(ready = startup is StartupView.Ready, starting = startup is StartupView.Starting)) {
+            windowVisible = true
+        }
+    }
+
     LaunchedEffect(killSwitchRemaining, killSwitchActive, killSwitchSettingsAvailable, ready) {
         if (!ready) return@LaunchedEffect
         val minutes = killSwitchRemaining / 60
@@ -605,19 +649,23 @@ private fun FocusFlowDesktop(
 
     if (ready) LauncherWindowHost()
 
-    if (windowVisible && (ready || startup !is StartupView.Starting)) {
+    if (startupWindowShown(windowVisible, ready, startup is StartupView.Starting, slowStartNoticeDue)) {
         Window(
             onCloseRequest = {
-                if (!ready) {
-                    quitGate()
-                } else if (SystemTrayManager.isSupported) {
-                    windowVisible = false
-                    SystemTrayManager.showNotification(
-                        "FocusFlow is still running",
-                        "Blocking stays active. Right-click the tray icon to quit."
-                    )
-                } else {
-                    doShutdown(false, false)
+                when (startupCloseAction(ready, startup is StartupView.Starting, SystemTrayManager.isSupported)) {
+                    StartupCloseAction.HIDE_NOTICE -> {
+                        // Starting must go on: this only gets the window out of the way.
+                        windowVisible = false
+                    }
+                    StartupCloseAction.QUIT_GATE -> quitGate()
+                    StartupCloseAction.HIDE_TO_TRAY -> {
+                        windowVisible = false
+                        SystemTrayManager.showNotification(
+                            "FocusFlow is still running",
+                            "Blocking stays active. Right-click the tray icon to quit."
+                        )
+                    }
+                    StartupCloseAction.SHUTDOWN -> doShutdown(false, false)
                 }
             },
             state = windowState,
@@ -627,6 +675,15 @@ private fun FocusFlowDesktop(
         ) {
             if (ready) {
                 App()
+            } else if (startup is StartupView.Starting) {
+                val notice = startingNoticeText(startingElapsedSeconds)
+                com.focusflow.ui.theme.FocusFlowTheme {
+                    StartingNotice(
+                        title = notice.title,
+                        message = notice.message,
+                        onHide = { windowVisible = false }
+                    )
+                }
             } else {
                 val busy = (startup as? StartupView.DatabaseUnavailable)?.result as? DbInitResult.Busy
                 val failed = (startup as? StartupView.DatabaseUnavailable)?.result as? DbInitResult.Failed
