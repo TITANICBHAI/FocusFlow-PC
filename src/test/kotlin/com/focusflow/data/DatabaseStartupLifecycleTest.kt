@@ -219,6 +219,114 @@ class DatabaseStartupLifecycleTest {
         assertTrue("Phases: n/a" in message, message)
     }
 
+    // ── v2.0.9: the slow-start report says how many tries opening the database took ─────────
+
+    @Test
+    fun slowStartupNoteSaysHowManyTriesOpeningTheDatabaseTook() {
+        val dbFile = tempDir.resolve("tries.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        val note = assertNotNull(Database.slowStartupNote(thresholdMs = 0L))
+
+        assertTrue("Open tries: 1." in note, note)
+    }
+
+    @Test
+    fun slowStartupNoteCountsTheRetriesOfAStartThatHadToWaitForALock() {
+        val dbFile = tempDir.resolve("tries-retry.db").toFile()
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { holder ->
+            holder.createStatement().use { it.execute("PRAGMA journal_mode=DELETE") }
+            holder.createStatement().use { it.execute("BEGIN EXCLUSIVE") }
+            val release = Thread {
+                Thread.sleep(1_500)
+                runCatching { holder.createStatement().use { it.execute("ROLLBACK") } }
+            }.also { it.start() }
+            try {
+                val result = Database.init(
+                    dbFile = dbFile,
+                    // Short busy waits and short pauses, so the start has to try again several times.
+                    policy = InitPolicy(
+                        busyTimeoutMs = 100,
+                        maxAttempts = 30,
+                        backoffMs = List(29) { 150L },
+                        totalDeadlineMs = 20_000
+                    ),
+                    allowRecovery = false
+                )
+                assertIs<DbInitResult.Ready>(result)
+            } finally {
+                release.join()
+            }
+        }
+
+        val note = assertNotNull(Database.slowStartupNote(thresholdMs = 0L))
+        val tries = assertNotNull(
+            Regex("""Open tries: (\d+)\.""").find(note)?.groupValues?.get(1)?.toInt(),
+            "the note does not say how many tries were needed: $note"
+        )
+        assertTrue(tries >= 2, "a start that had to wait for a lock needed more than one try: $note")
+    }
+
+    @Test
+    fun theOpenTriesComeAfterTheNativeStepsAndBeforeTheFileSizesInsideTheTelemetryLimit() {
+        val dbFile = tempDir.resolve("tries-order.db").toFile()
+        assertIs<DbInitResult.Ready>(Database.init(dbFile = dbFile, allowRecovery = false))
+
+        val note = assertNotNull(Database.slowStartupNote(thresholdMs = 0L))
+
+        assertTrue(note.indexOf("Native:") < note.indexOf("Open tries:"), note)
+        assertTrue(note.indexOf("Open tries:") < note.indexOf("Files:"), note)
+        assertTrue("Open tries: 1." in note.take(240), "CrashReporter keeps only the first 240 characters: $note")
+    }
+
+    // ── v2.0.9: a lock held by someone else must not make FocusFlow touch the holder's files ──
+
+    @Test
+    fun aDatabaseHeldByAnotherCopyStaysBusyAndItsWalIsNotReplacedByAnOlderSnapshot() {
+        val dbFile = tempDir.resolve("busy-keeps-wal.db").toFile()
+        val walFile = java.io.File(dbFile.path + "-wal")
+        val marker = "written-while-focusflow-was-starting".toByteArray()
+        DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}").use { holder ->
+            holder.createStatement().use { it.execute("PRAGMA journal_mode=WAL") }
+            holder.createStatement().use { it.execute("CREATE TABLE held(x INTEGER)") }
+            holder.createStatement().use { it.execute("INSERT INTO held VALUES (1)") }
+            assertTrue(walFile.exists(), "the holder's WAL must exist for this test to mean anything")
+            holder.createStatement().use { it.execute("BEGIN IMMEDIATE") }
+            // The holder keeps working while FocusFlow starts: its WAL changes after the startup snapshot.
+            Database.preOpenHookForTest = {
+                java.io.RandomAccessFile(walFile, "rw").use { file ->
+                    file.seek(file.length())
+                    file.write(marker)
+                }
+            }
+            try {
+                val result = Database.init(
+                    dbFile = dbFile,
+                    policy = InitPolicy(
+                        busyTimeoutMs = 50,
+                        maxAttempts = 1,
+                        backoffMs = emptyList(),
+                        totalDeadlineMs = 500
+                    ),
+                    allowRecovery = false
+                )
+
+                assertIs<DbInitResult.Busy>(
+                    result,
+                    "a lock held by another copy must stay a plain Busy that is retried by itself: $result"
+                )
+                assertTrue(
+                    walFile.readBytes().takeLast(marker.size) == marker.toList(),
+                    "the holder's WAL was replaced by FocusFlow's older copy of it"
+                )
+                val leftovers = dbFile.parentFile.list().orEmpty().filter { ".startup_" in it }
+                assertEquals(emptyList(), leftovers, "FocusFlow's own startup snapshots must be removed")
+            } finally {
+                runCatching { holder.createStatement().use { it.execute("ROLLBACK") } }
+            }
+        }
+    }
+
     // ── F2: a closed database must say it is closed ─────────────────────────────────
 
     @Test

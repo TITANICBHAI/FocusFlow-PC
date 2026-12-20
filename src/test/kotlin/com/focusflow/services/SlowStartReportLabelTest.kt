@@ -59,4 +59,18 @@ class SlowStartReportLabelTest {
         assertTrue("Critical Silent Error" in payload, payload)
         assertFalse("Slow Startup" in payload, payload)
     }
+
+    @Test
+    fun slowBackgroundServicesAreLabelledAsASlowStartToo() = withGrantedConsent { fake ->
+        CrashReporter.reportCritical(
+            SLOW_SERVICES_REPORT_SOURCE,
+            "Background services took 4000ms to start. Slowest: WatchdogInstaller.install=2100ms."
+        )
+
+        assertTrue(fake.awaitPosts())
+        val payload = fake.payloads().single()
+        assertTrue("Slow Startup" in payload, payload)
+        assertFalse("Critical Silent Error" in payload, payload)
+        assertTrue("StartupBootstrap.slowServices" in payload, "the source field must still name the event: $payload")
+    }
 }

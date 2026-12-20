@@ -19,6 +19,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal const val SLOW_START_REPORT_SOURCE = "Database.slowStart"
 
 /**
+ * Source of the note about background services that took long to start (v2.0.9). Nothing failed
+ * there either, so it is labelled like a slow database start.
+ */
+internal const val SLOW_SERVICES_REPORT_SOURCE = "StartupBootstrap.slowServices"
+
+/**
  * How bad an uncaught exception is for the process.
  *
  * FATAL: the process cannot be trusted to carry on (JVM error, native-library or class loading
