@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 /**
  * v2.0.8 telemetry: "FocusFlow could not take or reach the startup lock. Reason: NO_REPLY."
  *
- * The report used to go out after about ten seconds, so a FocusFlow that was only slow to answer
+ * The report used to go out on the first failed attempt, so a FocusFlow that was only slow to answer
  * (a slow start on a busy machine) was reported as a "Critical Silent Error". The report also
  * carried only the reason, which cannot tell a frozen holder from a stale port or a reset.
  *

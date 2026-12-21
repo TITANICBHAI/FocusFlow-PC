@@ -18,12 +18,12 @@ private const val REPORT_LIMIT_CHARS = 240
  *
  * A problem on this machine (the lock folder or file, this process's own handoff port) does not fix
  * itself in seconds, so it is reported at once. A holder that is merely slow or briefly silent does:
- * v2.0.8 reported every such case after about ten seconds as a "Critical Silent Error", including a
- * FocusFlow that was only slow to start. Those wait for [SLOW_HOLDER_ATTEMPTS_BEFORE_REPORT] failed
- * attempts in a row, about 35 seconds. A holder that says it is quitting is expected to be gone in
- * seconds; one that still says so after [STUCK_CLOSING_POLLS_BEFORE_REPORT] polls is stuck and is
- * reported (v2.0.8 waited for it forever and said nothing). The expected wait of the administrator
- * relaunch is never reported.
+ * v2.0.8 reported every such case on the first failed attempt as a "Critical Silent Error", including
+ * a FocusFlow that was only slow to start. Those now wait for [SLOW_HOLDER_ATTEMPTS_BEFORE_REPORT]
+ * failed attempts in a row (each one is followed by a 10 s pause, so about half a minute). A holder
+ * that says it is quitting is expected to be gone in seconds; one that still says so after
+ * [STUCK_CLOSING_POLLS_BEFORE_REPORT] polls is stuck and is reported (v2.0.8 waited for it forever
+ * and said nothing). The expected wait of the administrator relaunch is never reported.
  */
 internal fun shouldReportInstanceFailure(reason: InstanceFailureReason?, consecutiveFailures: Int): Boolean =
     when (reason) {

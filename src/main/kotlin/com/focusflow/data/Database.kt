@@ -565,9 +565,10 @@ object Database {
      * Copies the -wal and -shm files before the first open attempt. While another copy of FocusFlow
      * is inside a write, its -shm file is locked and cannot be read (Windows: "another process has
      * locked a portion of the file"), and a copy taken while it writes does not match its original.
-     * Both are over in a moment, so the copy is tried again a few times (about 2 seconds at most)
-     * before it counts as a failure. v2.0.8 gave up at once with "Database unavailable", which is
-     * not retried by itself.
+     * Both are over in a moment, so the copy is tried again up to [SNAPSHOT_COPY_TRIES] times,
+     * [SNAPSHOT_COPY_PAUSE_MS] apart (about 2 seconds of waiting, plus the time the copies
+     * themselves take) before it counts as a failure. v2.0.8 gave up at once with "Database
+     * unavailable", which is not retried by itself.
      */
     private fun captureSidecarSnapshots(dbFile: File): Pair<List<SidecarSnapshot>, Throwable?> {
         var failure: Throwable? = null
