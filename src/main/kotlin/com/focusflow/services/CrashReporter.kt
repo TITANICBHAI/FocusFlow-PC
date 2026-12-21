@@ -13,6 +13,18 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * Source of the note about a database start that was slow but worked. It travels the same consented
+ * telemetry path as a critical silent error, but nothing failed, so it carries its own label.
+ */
+internal const val SLOW_START_REPORT_SOURCE = "Database.slowStart"
+
+/**
+ * Source of the note about background services that took long to start (v2.0.9). Nothing failed
+ * there either, so it is labelled like a slow database start.
+ */
+internal const val SLOW_SERVICES_REPORT_SOURCE = "StartupBootstrap.slowServices"
+
+/**
  * How bad an uncaught exception is for the process.
  *
  * FATAL: the process cannot be trusted to carry on (JVM error, native-library or class loading
@@ -683,6 +695,7 @@ object CrashReporter {
                 val safeSource = source.jsonEscaped()
                 val fingerprint = if (throwable != null) crashFingerprint(throwable).jsonEscaped()
                                   else source.take(40).replace("#", "_").jsonEscaped()
+                val label = criticalLabel(source)
                 val osName  = prop("os.name").jsonEscaped()
                 val javaVer = prop("java.version").jsonEscaped()
 
@@ -690,8 +703,8 @@ object CrashReporter {
                     {
                       "username": "FocusFlow Telemetry",
                       "embeds": [{
-                        "title": "🟠 Critical Silent Error — v$appVersion",
-                        "color": 16744272,
+                        "title": "${label.title} — v$appVersion",
+                        "color": ${label.color},
                         "fields": [
                           { "name": "Source",      "value": "$safeSource",    "inline": true  },
                           { "name": "OS",          "value": "$osName",        "inline": true  },
@@ -713,6 +726,20 @@ object CrashReporter {
             }
         }.also { it.isDaemon = true; it.name = "focusflow-critical-telemetry" }.start()
     }
+
+    private class CriticalLabel(val title: String, val color: Int)
+
+    /**
+     * Title and embed colour of a [reportCritical] message. A database start that was slow but
+     * succeeded is not an error; v2.0.8 sent it as a "Critical Silent Error". Background services
+     * that were slow to start (v2.0.9) are the same kind of note.
+     */
+    private fun criticalLabel(source: String): CriticalLabel =
+        if (source == SLOW_START_REPORT_SOURCE || source == SLOW_SERVICES_REPORT_SOURCE) {
+            CriticalLabel("🟡 Slow Startup", 16763904)
+        } else {
+            CriticalLabel("🟠 Critical Silent Error", 16744272)
+        }
 
     /**
      * Save a full local startup diagnostic and optionally send its concise

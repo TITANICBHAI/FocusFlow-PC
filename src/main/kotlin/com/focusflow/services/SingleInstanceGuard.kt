@@ -57,8 +57,17 @@ enum class InstanceFailureReason {
     HOLDER_EXITING
 }
 
-/** The last reason recorded by [SingleInstanceGuard.acquire]. [exceptionClass] is a class name only: messages can contain paths. */
-data class InstanceFailure(val reason: InstanceFailureReason, val exceptionClass: String? = null) {
+/**
+ * The last reason recorded by [SingleInstanceGuard.acquire]. [exceptionClass] is a class name only:
+ * messages can contain paths. [detail] holds flags and counts only ("file=file sz=0 ro=0 w=1 ...",
+ * "reply=none"), so a report can tell a read-only lock file from a blocked folder, or a silent
+ * holder from a reset connection, without containing a path or a name.
+ */
+data class InstanceFailure(
+    val reason: InstanceFailureReason,
+    val exceptionClass: String? = null,
+    val detail: String? = null
+) {
     val summary: String get() = if (exceptionClass == null) reason.name else "${reason.name} ($exceptionClass)"
 }
 
@@ -139,8 +148,12 @@ object SingleInstanceGuard {
     var lastFailure: InstanceFailure? = null
         private set
 
-    private fun unresponsive(reason: InstanceFailureReason, cause: Throwable? = null): InstanceAcquireResult {
-        lastFailure = InstanceFailure(reason, cause?.javaClass?.simpleName)
+    private fun unresponsive(
+        reason: InstanceFailureReason,
+        cause: Throwable? = null,
+        detail: String? = null
+    ): InstanceAcquireResult {
+        lastFailure = InstanceFailure(reason, cause?.javaClass?.simpleName, detail)
         return InstanceAcquireResult.HolderUnresponsive
     }
 
@@ -158,7 +171,10 @@ object SingleInstanceGuard {
         lastFailure = null
         val parent = lockFile.absoluteFile.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            return unresponsive(InstanceFailureReason.LOCK_DIR_FAILED)
+            return unresponsive(
+                InstanceFailureReason.LOCK_DIR_FAILED,
+                detail = FileAccessDiagnostics.describe(lockFile)
+            )
         }
 
         var channel: FileChannel? = null
@@ -184,7 +200,7 @@ object SingleInstanceGuard {
                 return if (failure == null) {
                     InstanceAcquireResult.AlreadyRunning
                 } else {
-                    unresponsive(failure)
+                    unresponsive(failure.reason, failure.cause, failure.detail)
                 }
             }
 
@@ -202,54 +218,109 @@ object SingleInstanceGuard {
             runCatching { server?.close() }
             runCatching { lock?.release() }
             runCatching { channel?.close() }
-            return unresponsive(stage, failure)
+            if (stage == InstanceFailureReason.LOCK_FILE_OPEN_FAILED) {
+                return lockFileUnusable(lockFile, failure, requestShowIfHeld, handshakeAttempts)
+            }
+            val detail = if (stage == InstanceFailureReason.PORT_FILE_WRITE_FAILED) {
+                FileAccessDiagnostics.describe(portFileFor(lockFile))
+            } else {
+                null
+            }
+            return unresponsive(stage, failure, detail)
         }
     }
 
-    /** Null when the holder acknowledged SHOW; otherwise the reason of the last failed attempt. */
-    private fun requestShowWithRetry(portFile: File, attempts: Int): InstanceFailureReason? {
-        var last: InstanceFailureReason? = null
+    /**
+     * The lock file could not be opened. That does not prove that nobody runs FocusFlow: a file that is
+     * being deleted, a permission entry or a security tool can refuse every open of that name while a
+     * FocusFlow that already holds the lock still answers on its handoff port. v2.0.8 gave up on the
+     * lock, showed "waiting", and the next watchdog start did the same, for over an hour on one PC.
+     *
+     * So ask the port first, the same question a launch asks when it finds the lock held: a FocusFlow
+     * that answers is the running instance (this launch hands over to it), one that says it is closing
+     * is the normal closing wait, and otherwise the failure stays a lock-file problem and records what
+     * the question found. The elevation handoff child never asks: it waits for its parent instead.
+     */
+    private fun lockFileUnusable(
+        lockFile: File,
+        failure: Exception,
+        requestShowIfHeld: Boolean,
+        handshakeAttempts: Int
+    ): InstanceAcquireResult {
+        val facts = FileAccessDiagnostics.describe(lockFile)
+        if (!requestShowIfHeld) return unresponsive(InstanceFailureReason.LOCK_FILE_OPEN_FAILED, failure, facts)
+
+        val attempts = handshakeAttempts.coerceIn(1, LOCK_OPEN_HANDSHAKE_ATTEMPTS)
+        val handshake = requestShowWithRetry(portFileFor(lockFile), attempts)
+        return when {
+            handshake == null -> InstanceAcquireResult.AlreadyRunning
+            handshake.reason == InstanceFailureReason.HOLDER_EXITING ->
+                unresponsive(InstanceFailureReason.HOLDER_EXITING)
+            else -> unresponsive(
+                InstanceFailureReason.LOCK_FILE_OPEN_FAILED,
+                failure,
+                "$facts; handshake=${handshake.reason.name}"
+            )
+        }
+    }
+
+    /** Why one SHOW handshake failed. [cause] is used for its class name only. */
+    private class ShowFailure(
+        val reason: InstanceFailureReason,
+        val cause: Throwable? = null,
+        val detail: String? = null
+    )
+
+    /** Null when the holder acknowledged SHOW; otherwise the last failed attempt. */
+    private fun requestShowWithRetry(portFile: File, attempts: Int): ShowFailure? {
+        var last: ShowFailure? = null
         repeat(attempts) { attempt ->
-            last = requestShow(portFile)
-            if (last == null) return null
+            val failure = requestShow(portFile) ?: return null
+            last = failure
             // A reply that arrived but was wrong, or a frozen holder, will not improve in 250 ms.
-            if (last == InstanceFailureReason.BAD_REPLY || last == InstanceFailureReason.HOLDER_EXITING) return last
+            if (failure.reason == InstanceFailureReason.BAD_REPLY ||
+                failure.reason == InstanceFailureReason.HOLDER_EXITING
+            ) {
+                return failure
+            }
             if (attempt < attempts - 1) Thread.sleep(HANDSHAKE_RETRY_DELAY_MS)
         }
         return last
     }
 
-    private fun requestShow(portFile: File): InstanceFailureReason? {
+    private fun requestShow(portFile: File): ShowFailure? {
         val text = try {
             portFile.readText().trim()
-        } catch (_: Exception) {
-            return InstanceFailureReason.PORT_FILE_MISSING
+        } catch (failure: Exception) {
+            return ShowFailure(InstanceFailureReason.PORT_FILE_MISSING, failure)
         }
-        val port = text.toIntOrNull() ?: return InstanceFailureReason.PORT_FILE_INVALID
+        val port = text.toIntOrNull() ?: return ShowFailure(InstanceFailureReason.PORT_FILE_INVALID)
         return try {
             Socket().use { socket ->
                 try {
                     socket.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), port), HANDOFF_TIMEOUT_MS)
-                } catch (_: Exception) {
-                    return InstanceFailureReason.CONNECT_FAILED
+                } catch (failure: Exception) {
+                    return ShowFailure(InstanceFailureReason.CONNECT_FAILED, failure)
                 }
                 socket.soTimeout = HANDOFF_TIMEOUT_MS
                 BufferedWriter(OutputStreamWriter(socket.getOutputStream())).use { writer ->
                     writer.write(SHOW_COMMAND)
                     writer.newLine()
                     writer.flush()
-                    val response = BufferedReader(InputStreamReader(socket.getInputStream())).readLine()
-                    when (response) {
+                    // Only whether a reply came, never its text: a foreign program on the port could
+                    // answer with anything.
+                    when (BufferedReader(InputStreamReader(socket.getInputStream())).readLine()) {
                         SHOW_ACK -> null
-                        EXITING_REPLY -> InstanceFailureReason.HOLDER_EXITING
-                        else -> InstanceFailureReason.BAD_REPLY
+                        EXITING_REPLY -> ShowFailure(InstanceFailureReason.HOLDER_EXITING)
+                        null -> ShowFailure(InstanceFailureReason.BAD_REPLY, detail = "reply=none")
+                        else -> ShowFailure(InstanceFailureReason.BAD_REPLY, detail = "reply=unexpected")
                     }
                 }
             }
-        } catch (_: java.net.SocketTimeoutException) {
-            InstanceFailureReason.NO_REPLY
-        } catch (_: Exception) {
-            InstanceFailureReason.NO_REPLY
+        } catch (failure: Exception) {
+            // A timeout (nothing came back in time) and a reset or broken connection are both "no
+            // reply", but the exception class tells them apart in the report.
+            ShowFailure(InstanceFailureReason.NO_REPLY, failure)
         }
     }
 
@@ -277,6 +348,9 @@ object SingleInstanceGuard {
     private fun defaultLockFile(): File =
         File(AppPaths.dataDir, "instance.lock")
 
+    /** The handoff port file next to the default lock file, for the startup report. */
+    internal fun defaultPortFile(): File = portFileFor(defaultLockFile())
+
     private fun portFileFor(lockFile: File): File =
         File(lockFile.absoluteFile.parentFile ?: File("."), "instance.port")
 
@@ -286,5 +360,7 @@ object SingleInstanceGuard {
     private const val HANDOFF_TIMEOUT_MS = 1_000
     private const val SERVER_RETRY_MS = 50L
     private const val DEFAULT_HANDSHAKE_ATTEMPTS = 4
+    /** When the lock file cannot be opened there is no holder to wait for: ask twice at most. */
+    private const val LOCK_OPEN_HANDSHAKE_ATTEMPTS = 2
     private const val HANDSHAKE_RETRY_DELAY_MS = 250L
 }

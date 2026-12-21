@@ -19,9 +19,15 @@ import com.focusflow.services.FocusSessionService
 import com.focusflow.services.AppLifecycle
 import com.focusflow.services.BackupRecoveryService
 import com.focusflow.services.InstanceAcquireResult
+import com.focusflow.services.InstanceEnvironment
+import com.focusflow.services.InstanceFailure
 import com.focusflow.services.InstanceFailureReason
+import com.focusflow.services.instanceFailureReport
 import com.focusflow.services.instanceWaitText
+import com.focusflow.services.shouldReportInstanceFailure
 import com.focusflow.services.RelaunchHandoff
+import com.focusflow.services.SLOW_SERVICES_REPORT_SOURCE
+import com.focusflow.services.SLOW_START_REPORT_SOURCE
 import com.focusflow.services.SingleInstanceGuard
 import com.focusflow.services.StartOnceResult
 import com.focusflow.services.StartupBootstrap
@@ -31,6 +37,7 @@ import com.focusflow.services.UninstallWizard
 import com.focusflow.services.UninstallWizardFlag
 import com.focusflow.services.WindowsUninstallRegistration
 import com.focusflow.ui.launcher.LauncherWindowHost
+import com.focusflow.ui.startup.StartingNotice
 import com.focusflow.ui.startup.StartupGateWindow
 import java.awt.Desktop
 import java.awt.EventQueue
@@ -224,6 +231,10 @@ private fun FocusFlowDesktop(
     var startupAttemptInProgress by remember { mutableStateOf(false) }
     var startupReportPath by remember { mutableStateOf<String?>(null) }
     var windowVisible by remember { mutableStateOf(true) }
+    // A normal start shows no window (see StartupWindowPolicy.kt); one that is still going after a
+    // few seconds shows a notice that can be hidden. Both are only meaningful while starting.
+    var slowStartNoticeDue by remember { mutableStateOf(false) }
+    var startingElapsedSeconds by remember { mutableLongStateOf(0L) }
     val reportedStartupIssues = remember { mutableSetOf<String>() }
 
     val dbStartupState by Database.startupState.collectAsState()
@@ -250,6 +261,21 @@ private fun FocusFlowDesktop(
         startupReportPath = withContext(Dispatchers.IO) {
             CrashReporter.reportStartupIssue(source, message, cause, sendTelemetry)?.absolutePath
         }
+    }
+
+    /**
+     * A startup-lock report, built only the first time its [key] is seen: the environment facts
+     * walk the process list, which is not worth repeating on every retry of a problem that was
+     * already reported.
+     */
+    suspend fun reportInstanceFailureOnce(key: String, failure: InstanceFailure?, attempts: Int) {
+        if (key in reportedStartupIssues) return
+        val environment = withContext(Dispatchers.IO) { InstanceEnvironment.capture() }
+        reportStartupIssueOnce(
+            key = key,
+            source = "SingleInstanceGuard",
+            message = instanceFailureReport(failure, environment, attempts)
+        )
     }
 
     val windowState = rememberWindowState(
@@ -392,11 +418,24 @@ private fun FocusFlowDesktop(
     }
 
     LaunchedEffect(Unit) {
-        if (launch.showPending.getAndSet(false)) windowVisible = true
-        launch.showRequests.collect { windowVisible = true }
+        // Somebody started FocusFlow again while it was still starting: show the notice at once
+        // rather than after the delay. That second start is what "nothing happens" looks like.
+        if (launch.showPending.getAndSet(false)) {
+            windowVisible = true
+            if (startup is StartupView.Starting) slowStartNoticeDue = true
+        }
+        launch.showRequests.collect {
+            windowVisible = true
+            if (startup is StartupView.Starting) slowStartNoticeDue = true
+        }
     }
 
     LaunchedEffect(retryToken) {
+        // Both counters decide when a startup-lock problem is worth a report (see
+        // shouldReportInstanceFailure): failed attempts in a row that were not "the previous
+        // FocusFlow is closing", and polls in a row that were.
+        var failedAttempts = 0
+        var closingPolls = 0
         while (true) {
             when (withContext(Dispatchers.IO) { launch.acquire() }) {
                 is InstanceAcquireResult.Acquired -> Unit
@@ -413,20 +452,28 @@ private fun FocusFlowDesktop(
                         continue
                     }
                     startupAttemptInProgress = false
-                    val waitReason = SingleInstanceGuard.lastFailure?.reason
+                    val failure = SingleInstanceGuard.lastFailure
+                    val waitReason = failure?.reason
                     startup = StartupView.WaitingForInstance(waitReason)
                     if (waitReason == InstanceFailureReason.HOLDER_EXITING) {
-                        // Expected while the previous instance quits: no report, and look again soon.
+                        // Expected while the previous instance quits: look again soon. Only a holder
+                        // that still says "closing" after about 45 s is reported, as stuck.
+                        closingPolls++
+                        if (shouldReportInstanceFailure(waitReason, closingPolls)) {
+                            reportInstanceFailureOnce("instance-lock-closing-stuck", failure, closingPolls)
+                        }
                         delay(1_500L)
                         continue
                     }
-                    reportStartupIssueOnce(
-                        key = "instance-lock-unresponsive",
-                        source = "SingleInstanceGuard",
-                        message = "FocusFlow could not take or reach the startup lock. Reason: " +
-                            "${SingleInstanceGuard.lastFailure?.summary ?: "UNKNOWN"}. " +
-                            "Only some reasons mean another FocusFlow process exists; it will keep retrying every 10 seconds."
-                    )
+                    closingPolls = 0
+                    failedAttempts++
+                    if (shouldReportInstanceFailure(failure?.reason, failedAttempts)) {
+                        reportInstanceFailureOnce(
+                            "instance-lock-${failure?.reason?.name ?: "unknown"}",
+                            failure,
+                            failedAttempts
+                        )
+                    }
                     delay(10_000L)
                     continue
                 }
@@ -457,7 +504,7 @@ private fun FocusFlowDesktop(
                     // A slow but successful start is the early warning for the "locked after 0
                     // attempts" bug: report it once so the slow phase is known before it fails.
                     Database.slowStartupNote()?.let {
-                        reportStartupIssueOnce("database-slow-start", "Database.slowStart", it)
+                        reportStartupIssueOnce("database-slow-start", SLOW_START_REPORT_SOURCE, it)
                     }
                     // The database recovered; do not leave its old error screen
                     // visible while background services finish starting.
@@ -472,6 +519,10 @@ private fun FocusFlowDesktop(
                         StartOnceResult.Started, StartOnceResult.AlreadyStarted -> {
                             startupAttemptInProgress = false
                             startup = StartupView.Ready
+                            // Steps and milliseconds only. Nothing is reported for a normal start.
+                            StartupBootstrap.slowServicesNote()?.let {
+                                reportStartupIssueOnce("services-slow-start", SLOW_SERVICES_REPORT_SOURCE, it)
+                            }
                         }
                         is StartOnceResult.Failed -> {
                             startupAttemptInProgress = false
@@ -537,6 +588,32 @@ private fun FocusFlowDesktop(
         windowVisible = if (ready) !launcherActive else true
     }
 
+    // Counts how long a start has been going, to know when to show the notice and what it says.
+    // Only ever sets the "due" flag; it is cleared when the start is over.
+    val startingView = startup is StartupView.Starting
+    LaunchedEffect(startingView) {
+        if (!startingView) {
+            slowStartNoticeDue = false
+            startingElapsedSeconds = 0L
+            return@LaunchedEffect
+        }
+        val startedNs = System.nanoTime()
+        while (true) {
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            startingElapsedSeconds = elapsedMs / 1_000L
+            if (elapsedMs >= SLOW_START_WINDOW_DELAY_MS) slowStartNoticeDue = true
+            delay(500L)
+        }
+    }
+
+    // A failure screen is the only way anyone learns FocusFlow is not protecting them: it comes back
+    // even if the starting notice before it was hidden.
+    LaunchedEffect(startup) {
+        if (startupFailureNeedsWindow(ready = startup is StartupView.Ready, starting = startup is StartupView.Starting)) {
+            windowVisible = true
+        }
+    }
+
     LaunchedEffect(killSwitchRemaining, killSwitchActive, killSwitchSettingsAvailable, ready) {
         if (!ready) return@LaunchedEffect
         val minutes = killSwitchRemaining / 60
@@ -572,19 +649,23 @@ private fun FocusFlowDesktop(
 
     if (ready) LauncherWindowHost()
 
-    if (windowVisible && (ready || startup !is StartupView.Starting)) {
+    if (startupWindowShown(windowVisible, ready, startup is StartupView.Starting, slowStartNoticeDue)) {
         Window(
             onCloseRequest = {
-                if (!ready) {
-                    quitGate()
-                } else if (SystemTrayManager.isSupported) {
-                    windowVisible = false
-                    SystemTrayManager.showNotification(
-                        "FocusFlow is still running",
-                        "Blocking stays active. Right-click the tray icon to quit."
-                    )
-                } else {
-                    doShutdown(false, false)
+                when (startupCloseAction(ready, startup is StartupView.Starting, SystemTrayManager.isSupported)) {
+                    StartupCloseAction.HIDE_NOTICE -> {
+                        // Starting must go on: this only gets the window out of the way.
+                        windowVisible = false
+                    }
+                    StartupCloseAction.QUIT_GATE -> quitGate()
+                    StartupCloseAction.HIDE_TO_TRAY -> {
+                        windowVisible = false
+                        SystemTrayManager.showNotification(
+                            "FocusFlow is still running",
+                            "Blocking stays active. Right-click the tray icon to quit."
+                        )
+                    }
+                    StartupCloseAction.SHUTDOWN -> doShutdown(false, false)
                 }
             },
             state = windowState,
@@ -594,6 +675,15 @@ private fun FocusFlowDesktop(
         ) {
             if (ready) {
                 App()
+            } else if (startup is StartupView.Starting) {
+                val notice = startingNoticeText(startingElapsedSeconds)
+                com.focusflow.ui.theme.FocusFlowTheme {
+                    StartingNotice(
+                        title = notice.title,
+                        message = notice.message,
+                        onHide = { windowVisible = false }
+                    )
+                }
             } else {
                 val busy = (startup as? StartupView.DatabaseUnavailable)?.result as? DbInitResult.Busy
                 val failed = (startup as? StartupView.DatabaseUnavailable)?.result as? DbInitResult.Failed

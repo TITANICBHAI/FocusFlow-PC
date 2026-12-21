@@ -31,10 +31,25 @@ internal data class ChangelogEntry(
 
 internal val CHANGELOG = listOf(
     ChangelogEntry(
-        version    = "2.0.8",
+        version    = "2.0.9",
         date       = "December 2026",
         badge      = "RELEASED",
         badgeColor = Success,
+        changes    = listOf(
+            "NEW" to "A small \"Starting safely\" window now shows when FocusFlow takes more than about 3 seconds to start, so you can see it is still working. You can hide it. It also appears when you open FocusFlow again while it is starting. Before, nothing was shown until it was ready",
+            "FIX" to "Opening FocusFlow while it is already running now brings the running copy to the front, even when Windows or a security tool stops FocusFlow from opening its start-up file. Before, you could be left with a \"waiting\" window that did not go away",
+            "FIX" to "If another copy is still using the database for a moment during start-up, FocusFlow now keeps waiting and starts by itself. Before, this could turn into \"Database unavailable\" and needed the Retry button. While it waits, it no longer touches the other copy's temporary database files",
+            "FIX" to "The \"waiting\" window now says plainly that this copy of FocusFlow has not started yet and is not blocking anything. It no longer says that no other FocusFlow is involved when it has not checked",
+            "IMP" to "Start-up reports are now more accurate and quieter. A slow start is labelled \"Slow Startup\" instead of \"Critical\". An earlier copy that is only slow to answer is no longer reported straight away, only if it keeps failing for about half a minute, and one that stays stuck while closing is now reported after about 45 seconds. Reports also show which part of a slow start was slow: loading the database engine, opening the database or starting the background services. They contain step names and times only, never your data",
+            "UPD" to "Start-up speed itself is unchanged in this version. On some PCs FocusFlow still needs several seconds to start. The new timings will show where that time goes, so it can be fixed next",
+            "UPD" to "Windows-specific behavior still needs hands-on verification"
+        )
+    ),
+    ChangelogEntry(
+        version    = "2.0.8",
+        date       = "December 2026",
+        badge      = "FIX",
+        badgeColor = Error,
         changes    = listOf(
             "FIX" to "Nuclear Mode no longer closes FocusFlow's own background windows, so it can no longer cut off its own network lock. Your own PowerShell and Command Prompt are still closed",
             "FIX" to "Blocking PowerShell as an app no longer breaks FocusFlow's own Network Shield and VPN Shield",

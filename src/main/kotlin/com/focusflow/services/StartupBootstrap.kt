@@ -72,137 +72,160 @@ internal fun alwaysOnEnabledFromSetting(setting: Database.SettingRead): Boolean 
  */
 object StartupBootstrap {
     private val startup = StartOnce()
+    private val timer = StartupStepTimer()
 
+    /**
+     * A one-line note for telemetry when the background services took long to start (3 seconds or
+     * more together), naming the slowest steps; null for a normal start or before they have run.
+     * Names and durations only.
+     */
+    fun slowServicesNote(): String? = timer.slowNote()
+
+    private fun readStartupSettings() {
+        ProcessMonitor.alwaysOnEnabled =
+            alwaysOnEnabledFromSetting(Database.readSetting("always_on_enforcement"))
+        SoundAversion.isEnabled = Database.getSetting("sound_aversion") != "false"
+        FocusSessionService.pomodoroMode = Database.getSetting("pomodoro_mode") == "true"
+        AppBlocker.overlayEnabled =
+            Database.getSetting("block_overlay_enabled") != "false"
+        FloatingBlockOverlay.overlayMessage =
+            Database.getSetting("overlay_message") ?: "Stay focused. You've got this."
+    }
+
+    /**
+     * The order below is the order of v2.0.8 and earlier. Every step is only timed (see
+     * [StartupStepTimer]); none is skipped, moved or isolated, and an exception still stops startup.
+     */
     fun startServices(onRestore: () -> Unit, onQuit: () -> Unit): StartOnceResult =
         startup.run {
             // Before anything reads protection settings: put back a PIN / Always-On / Nuclear Mode
             // that a deleted or reset database lost.
-            ProtectionSnapshotService.restoreIfNeeded()
-            AutoBackupService.start()
-            ProtectionSnapshotService.start()
+            timer.step("ProtectionSnapshot.restore") { ProtectionSnapshotService.restoreIfNeeded() }
+            timer.step("AutoBackup.start") { AutoBackupService.start() }
+            timer.step("ProtectionSnapshot.start") { ProtectionSnapshotService.start() }
 
-            ProcessMonitor.alwaysOnEnabled =
-                alwaysOnEnabledFromSetting(Database.readSetting("always_on_enforcement"))
-            SoundAversion.isEnabled = Database.getSetting("sound_aversion") != "false"
-            FocusSessionService.pomodoroMode = Database.getSetting("pomodoro_mode") == "true"
-            AppBlocker.overlayEnabled =
-                Database.getSetting("block_overlay_enabled") != "false"
-            FloatingBlockOverlay.overlayMessage =
-                Database.getSetting("overlay_message") ?: "Stay focused. You've got this."
+            timer.step("Settings.read") { readStartupSettings() }
 
-            com.focusflow.enforcement.WindowsSessionStateMonitor.start()
-            ProcessMonitor.start()
-            BreakEnforcer.loadSettings()
-            NuclearMode.loadFromDb()
-            TaskAlarmService.start()
-            KillSwitchService.loadFromDb()
-            WatchdogInstaller.install()
-            RecurringTaskService.start()
-            BlockScheduleService.start()
-            StandaloneBlockService.loadFromDb()
+            timer.step("SessionStateMonitor.start") {
+                com.focusflow.enforcement.WindowsSessionStateMonitor.start()
+            }
+            timer.step("ProcessMonitor.start") { ProcessMonitor.start() }
+            timer.step("BreakEnforcer.load") { BreakEnforcer.loadSettings() }
+            timer.step("NuclearMode.load") { NuclearMode.loadFromDb() }
+            timer.step("TaskAlarm.start") { TaskAlarmService.start() }
+            timer.step("KillSwitch.load") { KillSwitchService.loadFromDb() }
+            timer.step("Watchdog.install") { WatchdogInstaller.install() }
+            timer.step("RecurringTask.start") { RecurringTaskService.start() }
+            timer.step("BlockSchedule.start") { BlockScheduleService.start() }
+            timer.step("StandaloneBlock.load") { StandaloneBlockService.loadFromDb() }
             // Stops a Windows Installer removal of FocusFlow while any protection is
             // active, independent of Nuclear Mode and of the registry redirect.
-            com.focusflow.enforcement.UninstallGuard.start()
+            timer.step("UninstallGuard.start") { com.focusflow.enforcement.UninstallGuard.start() }
 
-            try {
-                FocusLauncherService.restoreInterruptedSession()
-            } catch (_: Throwable) {
+            timer.step("FocusLauncher.restore") {
                 try {
-                    FocusLauncherService.emergencyRestoreWindows()
+                    FocusLauncherService.restoreInterruptedSession()
                 } catch (_: Throwable) {
-                    // Keep the normal app available if OS-state restoration fails.
+                    try {
+                        FocusLauncherService.emergencyRestoreWindows()
+                    } catch (_: Throwable) {
+                        // Keep the normal app available if OS-state restoration fails.
+                    }
                 }
             }
 
-            DailyAllowanceTracker.start()
-            NetworkBlocker.syncFromFirewall()
-            if (HostsBlocker.getBlockedDomains().isNotEmpty()) {
-                HostsBlocker.startMonitor()
+            timer.step("DailyAllowance.start") { DailyAllowanceTracker.start() }
+            timer.step("Firewall.sync") { NetworkBlocker.syncFromFirewall() }
+            timer.step("Hosts.monitor") {
+                if (HostsBlocker.getBlockedDomains().isNotEmpty()) {
+                    HostsBlocker.startMonitor()
+                }
             }
 
-            WeeklyReportService.onReportReady = { report ->
-                NotificationService.weeklyReport(report)
+            timer.step("WeeklyReport.start") {
+                WeeklyReportService.onReportReady = { report ->
+                    NotificationService.weeklyReport(report)
+                }
+                WeeklyReportService.startScheduler()
             }
-            WeeklyReportService.startScheduler()
 
             if (SystemTrayManager.isSupported) {
-                SystemTrayManager.install(
-                    SystemTrayManager.TrayCallbacks(
-                        onRestore = onRestore,
-                        onQuit = onQuit,
-                        onToggleBlocking = {
-                            val newState = !ProcessMonitor.alwaysOnEnabled
-                            if (!newState && GlobalPin.isSet()) {
-                                SystemTrayManager.showNotification(
-                                    "PIN Required",
-                                    "Open FocusFlow to disable enforcement — a PIN is required."
-                                )
-                                return@TrayCallbacks
-                            }
-                            when (val saved = Database.writeSetting("always_on_enforcement", newState.toString())) {
-                                Database.SettingWrite.Ok -> ProcessMonitor.alwaysOnEnabled = newState
-                                is Database.SettingWrite.Failed -> {
-                                    EnforcementLog.warn(
-                                        "StartupBootstrap",
-                                        "Could not persist Always-On state; leaving the current state unchanged",
-                                        saved.cause
-                                    )
-                                    SystemTrayManager.showNotification(
-                                        "Could Not Save Setting",
-                                        "Always-On enforcement was not changed because its setting could not be saved."
-                                    )
-                                    return@TrayCallbacks
-                                }
-                            }
-                            val status = if (newState) "ON" else "OFF"
+                val callbacks = SystemTrayManager.TrayCallbacks(
+                    onRestore = onRestore,
+                    onQuit = onQuit,
+                    onToggleBlocking = {
+                        val newState = !ProcessMonitor.alwaysOnEnabled
+                        if (!newState && GlobalPin.isSet()) {
                             SystemTrayManager.showNotification(
-                                "FocusFlow Blocking $status",
-                                "Always-on enforcement is now $status"
+                                "PIN Required",
+                                "Open FocusFlow to disable enforcement — a PIN is required."
                             )
-                        },
-                        onKillSwitch = {
-                            val wasActive = KillSwitchService.isActive.value
-                            if (!wasActive && !EmergencyBreakPin.authorizeStart()) {
+                            return@TrayCallbacks
+                        }
+                        when (val saved = Database.writeSetting("always_on_enforcement", newState.toString())) {
+                            Database.SettingWrite.Ok -> ProcessMonitor.alwaysOnEnabled = newState
+                            is Database.SettingWrite.Failed -> {
+                                EnforcementLog.warn(
+                                    "StartupBootstrap",
+                                    "Could not persist Always-On state; leaving the current state unchanged",
+                                    saved.cause
+                                )
                                 SystemTrayManager.showNotification(
-                                    "Emergency Break not started",
-                                    "The Global PIN is required to start an Emergency Break."
+                                    "Could Not Save Setting",
+                                    "Always-On enforcement was not changed because its setting could not be saved."
                                 )
                                 return@TrayCallbacks
-                            }
-                            val activated = KillSwitchService.toggle()
-                            when {
-                                !KillSwitchService.settingsAvailable.value &&
-                                    !wasActive ->
-                                    SystemTrayManager.showNotification(
-                                        "Emergency Break Unavailable",
-                                        "The saved daily budget could not be read or saved. No break was started."
-                                    )
-                                !activated -> SystemTrayManager.showNotification(
-                                    "Emergency Break Exhausted",
-                                    "You've used your 5-minute daily break budget. Resets at midnight."
-                                )
-                                KillSwitchService.isActive.value -> {
-                                    val secs = KillSwitchService.remainingSecondsToday.value
-                                    val m = secs / 60
-                                    val s = (secs % 60).toString().padStart(2, '0')
-                                    SystemTrayManager.showNotification(
-                                        "Emergency Break — Enforcement Paused",
-                                        "${m}m ${s}s remaining in your daily budget."
-                                    )
-                                }
-                                else -> {
-                                    val secs = KillSwitchService.remainingSecondsToday.value
-                                    val m = secs / 60
-                                    val s = (secs % 60).toString().padStart(2, '0')
-                                    SystemTrayManager.showNotification(
-                                        "Enforcement Resumed",
-                                        "${m}m ${s}s of emergency break budget remaining today."
-                                    )
-                                }
                             }
                         }
-                    )
+                        val status = if (newState) "ON" else "OFF"
+                        SystemTrayManager.showNotification(
+                            "FocusFlow Blocking $status",
+                            "Always-on enforcement is now $status"
+                        )
+                    },
+                    onKillSwitch = {
+                        val wasActive = KillSwitchService.isActive.value
+                        if (!wasActive && !EmergencyBreakPin.authorizeStart()) {
+                            SystemTrayManager.showNotification(
+                                "Emergency Break not started",
+                                "The Global PIN is required to start an Emergency Break."
+                            )
+                            return@TrayCallbacks
+                        }
+                        val activated = KillSwitchService.toggle()
+                        when {
+                            !KillSwitchService.settingsAvailable.value &&
+                                !wasActive ->
+                                SystemTrayManager.showNotification(
+                                    "Emergency Break Unavailable",
+                                    "The saved daily budget could not be read or saved. No break was started."
+                                )
+                            !activated -> SystemTrayManager.showNotification(
+                                "Emergency Break Exhausted",
+                                "You've used your 5-minute daily break budget. Resets at midnight."
+                            )
+                            KillSwitchService.isActive.value -> {
+                                val secs = KillSwitchService.remainingSecondsToday.value
+                                val m = secs / 60
+                                val s = (secs % 60).toString().padStart(2, '0')
+                                SystemTrayManager.showNotification(
+                                    "Emergency Break — Enforcement Paused",
+                                    "${m}m ${s}s remaining in your daily budget."
+                                )
+                            }
+                            else -> {
+                                val secs = KillSwitchService.remainingSecondsToday.value
+                                val m = secs / 60
+                                val s = (secs % 60).toString().padStart(2, '0')
+                                SystemTrayManager.showNotification(
+                                    "Enforcement Resumed",
+                                    "${m}m ${s}s of emergency break budget remaining today."
+                                )
+                            }
+                        }
+                    }
                 )
+                timer.step("Tray.install") { SystemTrayManager.install(callbacks) }
             }
         }
 }
