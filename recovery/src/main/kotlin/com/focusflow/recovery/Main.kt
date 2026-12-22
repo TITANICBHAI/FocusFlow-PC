@@ -84,11 +84,13 @@ private fun relaunchAsAdmin(onExit: () -> Unit) {
     val exe = ProcessHandle.current().info().command().orElse(null) ?: return
     // Only attempt elevation when running as a packaged EXE, not from Gradle/IDE
     if (!exe.lowercase().endsWith(".exe")) return
+    // PowerShell ends a single-quoted string at typographic quotes too, so all of them are doubled.
+    val quotedExe = exe.replace(Regex("['\u2018\u2019\u201A\u201B]")) { it.value + it.value }
     try {
         ProcessBuilder(
             "powershell", "-NonInteractive", "-NoProfile",
             "-ExecutionPolicy", "Bypass", "-Command",
-            "Start-Process -FilePath '${exe.replace("'", "''")}' -Verb RunAs"
+            "Start-Process -FilePath '$quotedExe' -Verb RunAs"
         ).start()
         onExit()
     } catch (_: Exception) { }

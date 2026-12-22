@@ -30,7 +30,7 @@ internal object WatchdogScript {
     const val MIN_HEADLESS_CONHOST_BUILD = 17763
 
     /** PowerShell single-quoted string escaping. */
-    private fun quote(value: String): String = "'" + value.replace("'", "''") + "'"
+    private fun quote(value: String): String = "'" + PowerShellText.escapeSingleQuoted(value) + "'"
 
     /** Quotes a program path only when it contains a space. */
     internal fun quoteIfSpaced(value: String): String =

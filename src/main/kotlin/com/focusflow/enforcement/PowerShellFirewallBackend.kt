@@ -69,7 +69,16 @@ internal object FirewallScripts {
     private const val D = "$"
 
     /** Escape a value for use inside a single-quoted PowerShell string. */
-    fun psq(value: String): String = value.replace("'", "''")
+    fun psq(value: String): String = PowerShellText.escapeSingleQuoted(value)
+
+    /**
+     * Windows PowerShell writes redirected output in the console's code page (437, 932, ...) while
+     * FocusFlow reads it as UTF-8, so a path with "ü" came back garbled and a good rule was
+     * reported as pointing somewhere else. Every script whose output is read starts with this.
+     * Where PowerShell does not allow it (constrained language mode) the script still runs.
+     */
+    private const val UTF8_OUTPUT =
+        "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding ${D}false } catch { }"
 
     private fun ruleName(name: String) = RULE_PREFIX + name.removeSuffix(".exe")
 
@@ -83,6 +92,7 @@ internal object FirewallScripts {
     fun apply(rules: List<FirewallRule>): String {
         val items = rules.joinToString(",\n") { "    '${psq("${ruleName(it.name)}|${it.exePath}")}'" }
         return """
+            $UTF8_OUTPUT
             ${D}ErrorActionPreference = 'Continue'
             ${D}items = @(
             $items
@@ -119,6 +129,7 @@ internal object FirewallScripts {
 
     /** Every enabled FocusFlow rule with the program it points at: `FF_RULE=<rule>|<program>`. */
     val readEnabled: String = """
+        $UTF8_OUTPUT
         Get-NetFirewallRule -DisplayName '$RULE_PREFIX*' -ErrorAction SilentlyContinue |
         Where-Object { ${D}_.Enabled -eq 'True' } |
         ForEach-Object {
