@@ -38,26 +38,7 @@ jobs:
 
       - name: Experiments on the runner as it comes
         shell: pwsh
-        run: gradle test --tests "com.focusflow.repro.NativeLoadReproTest" --no-daemon
-
-      - name: Turn antivirus real-time scanning on
-        if: always()
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Set-MpPreference -DisableRealtimeMonitoring $false
-          Set-MpPreference -DisableIOAVProtection $false
-          foreach ($path in @((Get-MpPreference).ExclusionPath)) { if ($path) { Remove-MpPreference -ExclusionPath $path } }
-          Start-Sleep -Seconds 20
-          $s = Get-MpComputerStatus
-          "[machine] after enabling: realtime=$($s.RealTimeProtectionEnabled), antivirus=$($s.AntivirusEnabled), exclusions=$((Get-MpPreference).ExclusionPath -join ';')" | Add-Content $env:REPRO_OUT
-
-      - name: Native load again, antivirus on
-        if: always()
-        shell: pwsh
-        env:
-          REPRO_PHASE: antivirus-on
-        run: gradle test --tests "com.focusflow.repro.NativeLoadReproTest" --rerun --no-daemon
+        run: gradle test --tests "com.focusflow.repro.*" --no-daemon
 
       - name: Publish results
         if: always()
@@ -73,3 +54,24 @@ jobs:
         with:
           name: repro-results
           path: repro-out.txt
+
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          architecture: 'x64'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+      - name: Build the runnable app (not an installer, never used by release.yml)
+        shell: pwsh
+        run: gradle createDistributable --no-daemon
+      - name: Start the real app and try to defeat the single-instance guard
+        shell: pwsh
+        run: ./.github/smoke-startup.ps1

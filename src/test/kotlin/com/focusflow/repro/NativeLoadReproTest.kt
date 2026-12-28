@@ -2,8 +2,6 @@ package com.focusflow.repro
 
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 import kotlin.test.Test
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
@@ -41,36 +39,8 @@ class NativeLoadReproTest {
         scenario("normal (library reused)") { load(reused, emptyTemp) }
 
         val crowded = File(root, "temp-crowded").apply { mkdirs() }
-        var filled = 0
-        for (count in listOf(20_000, 100_000, 300_000)) {
-            val started = System.currentTimeMillis()
-            fill(crowded, filled, count)
-            filled = count
-            Repro.log("(created $count temp files, ${System.currentTimeMillis() - started} ms)")
-            scenario("TEMP holds $count files") { load(reused, crowded) }
-        }
-        val own = File(root, "sqlite-own-temp").apply { mkdirs() }
-        scenario("TEMP holds $filled files, org.sqlite.tmpdir set to an empty folder") {
-            load(reused, crowded, listOf("-Dorg.sqlite.tmpdir=${own.path}"))
-        }
-
-        val cores = Runtime.getRuntime().availableProcessors()
-        val running = AtomicBoolean(true)
-        val burners = (1..cores * 3).map {
-            thread(isDaemon = true) { var x = 1.0; while (running.get()) x = Math.sqrt(x + 1.0) }
-        }
-        val writer = thread(isDaemon = true) {
-            val block = ByteArray(8 * 1024 * 1024)
-            val file = File(root, "io-noise.bin")
-            while (running.get()) { file.outputStream().use { out -> repeat(32) { out.write(block); out.fd.sync() } } }
-        }
-        try {
-            scenario("busy CPU (${cores * 3} spinning threads on $cores cores) and busy disk") { load(reused, emptyTemp) }
-        } finally {
-            running.set(false)
-            burners.forEach { it.join(5_000) }
-            writer.join(30_000)
-        }
+        fill(crowded, 0, 300_000)
+        scenario("TEMP holds 300000 files, with the fix") { load(reused, crowded) }
         crowded.deleteRecursively()
     }
 }
