@@ -38,7 +38,7 @@ jobs:
 
       - name: Experiments on the runner as it comes
         shell: pwsh
-        run: gradle test --tests "com.focusflow.repro.*" --no-daemon
+        run: gradle test --tests "com.focusflow.repro.NativeLoadReproTest" --no-daemon
 
       - name: Turn antivirus real-time scanning on
         if: always()
@@ -63,6 +63,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          Get-Content $env:REPRO_OUT | ForEach-Object { "REPORT| $_" }
           $text = Get-Content -Raw $env:REPRO_OUT
           $encoded = $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
           Write-Host "::notice title=repro-results::$encoded"
