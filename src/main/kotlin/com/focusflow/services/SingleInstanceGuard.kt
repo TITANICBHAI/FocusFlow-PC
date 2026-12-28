@@ -1,6 +1,7 @@
 package com.focusflow.services
 
 import com.focusflow.AppPaths
+import com.sun.nio.file.ExtendedOpenOption
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -14,6 +15,7 @@ import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.Files
+import java.nio.file.OpenOption
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicBoolean
@@ -181,12 +183,10 @@ object SingleInstanceGuard {
         var lock: FileLock? = null
         var server: ServerSocket? = null
         var stage = InstanceFailureReason.LOCK_FILE_OPEN_FAILED
+        // A read-only mark on the lock file refuses every later start, and nothing else removes it.
+        if (lockFile.isFile && !lockFile.canWrite()) lockFile.setWritable(true)
         try {
-            channel = FileChannel.open(
-                lockFile.toPath(),
-                StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE
-            )
+            channel = FileChannel.open(lockFile.toPath(), *lockOpenOptions())
             lock = try {
                 channel.tryLock()
             } catch (_: OverlappingFileLockException) {
@@ -262,6 +262,16 @@ object SingleInstanceGuard {
                 "$facts; handshake=${handshake.reason.name}"
             )
         }
+    }
+
+    /**
+     * On Windows the lock file is opened without delete sharing. Otherwise anything could delete it
+     * while FocusFlow runs, and the next launch would lock a new file and run as a second copy.
+     */
+    private fun lockOpenOptions(): Array<OpenOption> {
+        val options: Array<OpenOption> = arrayOf(StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        val windows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+        return if (windows) options + ExtendedOpenOption.NOSHARE_DELETE else options
     }
 
     /** Why one SHOW handshake failed. [cause] is used for its class name only. */
