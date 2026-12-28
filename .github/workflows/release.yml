@@ -72,7 +72,11 @@ jobs:
               date    = date_m.group(1)  if date_m  else ""
               badge   = badge_m.group(1) if badge_m else ""
 
-              changes = re.findall(r'"([A-Z]+)"\s+to\s+"([^"]+)"', block)
+              # Descriptions are Kotlin strings and may contain escaped quotes.
+              changes = [
+                  (tag, re.sub(r'\\(.)', r'\1', desc))
+                  for tag, desc in re.findall(r'"([A-Z]+)"\s+to\s+"((?:[^"\\]|\\.)*)"', block)
+              ]
 
               # Emoji map
               ICONS = {
@@ -199,12 +203,14 @@ jobs:
           else
             RUN_ID=$(gh run list \
               --workflow build-windows.yml \
+              --branch main \
+              --event push \
               --status success \
               --limit 1 \
               --json databaseId \
               --jq '.[0].databaseId')
             if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
-              echo "::error::No successful build-windows run found. Run the build first, then re-run this workflow."
+              echo "::error::No successful build-windows run of a push to main found. Run the build first, then re-run this workflow."
               exit 1
             fi
             echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
