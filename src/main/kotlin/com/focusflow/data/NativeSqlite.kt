@@ -303,7 +303,8 @@ internal object NativeSqlite {
                 }
 
                 val initialized = timedStep({ steps.jdbcInitMs += it }) {
-                    hooks?.candidateInitialize?.invoke() ?: SQLiteJDBCLoader.initialize()
+                    hooks?.candidateInitialize?.invoke()
+                        ?: withOwnTempDirectory(File(directory.toFile(), "tmp")) { SQLiteJDBCLoader.initialize() }
                 }
                 if (!initialized) {
                     throw IOException("sqlite-jdbc did not confirm the loaded native library")
@@ -350,6 +351,23 @@ internal object NativeSqlite {
                 failureMessage = safeMessage
             )
             return attempt to null
+        }
+    }
+
+    /**
+     * sqlite-jdbc's first initialization lists its whole temp directory, looking for libraries it
+     * left there earlier. That is %TEMP% unless told otherwise, and listing a very full one costs
+     * time at every start. The library is already loaded here, so point it at an empty folder of
+     * ours. The setting is removed again so the default-loader fallback still uses %TEMP%.
+     */
+    internal fun <T> withOwnTempDirectory(directory: File, block: () -> T): T {
+        val property = "org.sqlite.tmpdir"
+        if (System.getProperty(property) != null || !(directory.isDirectory || directory.mkdirs())) return block()
+        System.setProperty(property, directory.absolutePath)
+        try {
+            return block()
+        } finally {
+            System.clearProperty(property)
         }
     }
 
