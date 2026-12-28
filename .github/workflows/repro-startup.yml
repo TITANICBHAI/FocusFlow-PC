@@ -1,0 +1,74 @@
+name: Start-up reproduction (diagnostic, not for merge)
+
+# Tries to reproduce the slow start and "earlier copy" reports on a Windows runner.
+# Builds no installer, publishes no release, and tests run with telemetry off.
+on:
+  push:
+    branches: [ diag/startup-repro ]
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      FOCUSFLOW_REPRO: '1'
+      REPRO_OUT: ${{ github.workspace }}\repro-out.txt
+
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          architecture: 'x64'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.14.3'
+          cache-read-only: true
+
+      - name: Record the machine and antivirus state
+        shell: pwsh
+        run: |
+          $s = Get-MpComputerStatus
+          $p = Get-MpPreference
+          "[machine] $((Get-CimInstance Win32_OperatingSystem).Caption), cores=$env:NUMBER_OF_PROCESSORS, realtime=$($s.RealTimeProtectionEnabled), exclusions=$($p.ExclusionPath -join ';')" | Add-Content $env:REPRO_OUT
+
+      - name: Experiments on the runner as it comes
+        shell: pwsh
+        run: gradle test --tests "com.focusflow.repro.*" --no-daemon
+
+      - name: Turn antivirus real-time scanning on
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Set-MpPreference -DisableIOAVProtection $false
+          foreach ($path in @((Get-MpPreference).ExclusionPath)) { if ($path) { Remove-MpPreference -ExclusionPath $path } }
+          Start-Sleep -Seconds 20
+          $s = Get-MpComputerStatus
+          "[machine] after enabling: realtime=$($s.RealTimeProtectionEnabled), antivirus=$($s.AntivirusEnabled), exclusions=$((Get-MpPreference).ExclusionPath -join ';')" | Add-Content $env:REPRO_OUT
+
+      - name: Native load again, antivirus on
+        if: always()
+        shell: pwsh
+        env:
+          REPRO_PHASE: antivirus-on
+        run: gradle test --tests "com.focusflow.repro.NativeLoadReproTest" --rerun --no-daemon
+
+      - name: Publish results
+        if: always()
+        shell: pwsh
+        run: |
+          $text = Get-Content -Raw $env:REPRO_OUT
+          $encoded = $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+          Write-Host "::notice title=repro-results::$encoded"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repro-results
+          path: repro-out.txt
