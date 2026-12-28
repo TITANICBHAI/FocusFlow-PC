@@ -41,7 +41,11 @@ internal val CHANGELOG = listOf(
             "FIX" to "If another copy is still using the database for a moment during start-up, FocusFlow now keeps waiting and starts by itself. Before, this could turn into \"Database unavailable\" and needed the Retry button. While it waits, it no longer touches the other copy's temporary database files",
             "FIX" to "The \"waiting\" window now says plainly that this copy of FocusFlow has not started yet and is not blocking anything. It no longer says that no other FocusFlow is involved when it has not checked",
             "IMP" to "Start-up reports are now more accurate and quieter. A slow start is labelled \"Slow Startup\" instead of \"Critical\". An earlier copy that is only slow to answer is no longer reported straight away, only if it keeps failing for about half a minute, and one that stays stuck while closing is now reported after about 45 seconds. Reports also show which part of a slow start was slow: loading the database engine, opening the database or starting the background services. They contain step names and times only, never your data",
-            "UPD" to "Start-up speed itself is unchanged in this version. On some PCs FocusFlow still needs several seconds to start. The new timings will show where that time goes, so it can be fixed next",
+            "SEC" to "A folder name containing a curly quote could break FocusFlow's firewall rules and run part of the name as a command. Fixed, and program paths with non-English characters are now read correctly",
+            "FIX" to "The start-up file can no longer be deleted while FocusFlow is running. Deleting it let a second copy start",
+            "FIX" to "If the start-up file was marked read-only, FocusFlow now removes the mark and starts. Before, it stayed waiting",
+            "IMP" to "FocusFlow no longer searches the Windows temporary folder while loading its database engine. This saves a little time on PCs where that folder is very full",
+            "UPD" to "Slow start-up is not solved in this version. On some PCs FocusFlow still needs several seconds to start. The new timings will show where that time goes, so it can be fixed next",
             "UPD" to "Windows-specific behavior still needs hands-on verification"
         )
     ),
