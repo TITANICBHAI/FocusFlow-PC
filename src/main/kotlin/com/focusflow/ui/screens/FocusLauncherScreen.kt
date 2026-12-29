@@ -1284,7 +1284,7 @@ fun FocusLauncherScreen(onNavigateToSettings: () -> Unit = {}) {
                             Database.setSetting("launcher_selected_apps", saved)
                             val pin = FocusLauncherService.preparePin()
                             withContext(Dispatchers.Main) {
-                                generatedPin = pin
+                                generatedPin = pin.orEmpty()
                                 showPinBeforeEnter = true
                             }
                         }

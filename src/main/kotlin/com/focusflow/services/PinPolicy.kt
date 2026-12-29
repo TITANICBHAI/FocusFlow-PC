@@ -100,6 +100,8 @@ object PinPolicy {
         }
     }
 
+    fun cleanTypedPin(raw: String): String = raw
+
     fun generate(): String {
         val length = GENERATED_MIN_LENGTH +
             random.nextInt(GENERATED_MAX_LENGTH - GENERATED_MIN_LENGTH + 1)

@@ -128,7 +128,7 @@ object FocusLauncherService {
     }
 
     /** Generate and persist the one-time PIN for the next launcher session. */
-    fun preparePin(): String {
+    fun preparePin(): String? {
         val plain = PinPolicy.generate()
         sessionPinHash = sha256(plain)
         Database.setSetting(LAUNCHER_PIN_KEY, sessionPinHash)

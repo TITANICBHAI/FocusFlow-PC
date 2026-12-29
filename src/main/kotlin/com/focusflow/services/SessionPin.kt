@@ -12,9 +12,27 @@ import java.security.MessageDigest
  * The plain-text PIN is returned once (so the UI can show it) and never
  * stored — only the SHA-256 hash is persisted.
  */
+sealed interface SessionStartPin {
+    object OwnPin : SessionStartPin
+    data class OneTime(val pin: String) : SessionStartPin
+    object None : SessionStartPin
+}
+
 object SessionPin {
 
     private const val KEY = "session_pin_hash"
+
+    fun ownPinHash(): String? = null
+
+    fun currentGeneration(): Int = 0
+
+    fun discardOneTime(ifGeneration: Int? = null) {}
+
+    fun prepareForSession(requirePin: Boolean): SessionStartPin {
+        if (requirePin) return SessionStartPin.OneTime(autoGenerate())
+        clearForced()
+        return SessionStartPin.None
+    }
 
     fun state(): PinState = PinPolicy.stateOf(Database.readSetting(KEY))
 
