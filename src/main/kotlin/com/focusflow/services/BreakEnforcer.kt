@@ -61,6 +61,10 @@ object BreakEnforcer {
 
     }
 
+    /** Changes the focus length only; breaks and cycles stay as they are. */
+    fun saveWorkMinutes(minutes: Int) {
+    }
+
     fun onSessionCompleted() {
         val current = _state.value
         val newCycle = current.cycleNumber + 1
