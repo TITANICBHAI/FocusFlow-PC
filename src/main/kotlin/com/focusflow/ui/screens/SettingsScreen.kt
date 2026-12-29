@@ -76,6 +76,7 @@ fun SettingsScreen(
     var nuclearActive        by remember { mutableStateOf(false) }
     val nuclearSessionHeld   by NuclearMode.sessionHeldState.collectAsState()
     var focusLockUntilTimer   by remember { mutableStateOf(false) }
+    val runningSession by com.focusflow.services.FocusSessionService.state.collectAsState()
     var showAlwaysOnPinDialog by remember { mutableStateOf(false) }
     var pendingAlwaysOnValue  by remember { mutableStateOf(false) }
     var crashReportsEnabled   by remember { mutableStateOf(false) }
@@ -963,6 +964,8 @@ fun SettingsScreen(
                     trailing = {
                         Switch(
                             checked = focusLockUntilTimer,
+                            // It can be switched on during a session, but not off: that would undo the lock.
+                            enabled = !(focusLockUntilTimer && runningSession.isActive),
                             onCheckedChange = { enabled ->
                                 focusLockUntilTimer = enabled
                                 scope.launch {
@@ -1614,7 +1617,8 @@ private fun PinDialog(
                 OutlinedTextField(
                     value         = pin,
                     onValueChange = {
-                        pin = if (pinAlreadySet) it else it.take(PinPolicy.MAX_LENGTH)
+                        val typed = PinPolicy.cleanTypedPin(it)
+                        pin = if (pinAlreadySet) typed else typed.take(PinPolicy.MAX_LENGTH)
                         error = ""
                     },
                     label         = {
@@ -1635,6 +1639,7 @@ private fun PinDialog(
                             } }
                         else -> null
                     },
+                    singleLine    = true,
                     modifier      = Modifier.fillMaxWidth(),
                     colors        = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple80, unfocusedBorderColor = OnSurface2, errorBorderColor = Error)
                 )

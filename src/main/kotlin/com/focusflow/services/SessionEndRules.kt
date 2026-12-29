@@ -5,5 +5,9 @@ object SessionEndRules {
     enum class Action { LOCKED, ASK_PIN, END }
 
     fun action(lockUntilTimer: Boolean, pinSet: Boolean): Action =
-        if (pinSet) Action.ASK_PIN else Action.END
+        when {
+            lockUntilTimer -> Action.LOCKED
+            pinSet -> Action.ASK_PIN
+            else -> Action.END
+        }
 }

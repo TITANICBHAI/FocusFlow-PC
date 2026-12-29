@@ -112,6 +112,7 @@ object StartupBootstrap {
             timer.step("ProcessMonitor.start") { ProcessMonitor.start() }
             timer.step("BreakEnforcer.load") { BreakEnforcer.loadSettings() }
             timer.step("NuclearMode.load") { NuclearMode.loadFromDb() }
+            timer.step("InterruptedSessions.cleanup") { InterruptedSessionCleanup.schedule() }
             timer.step("TaskAlarm.start") { TaskAlarmService.start() }
             timer.step("KillSwitch.load") { KillSwitchService.loadFromDb() }
             timer.step("Watchdog.install") { WatchdogInstaller.install() }

@@ -89,8 +89,6 @@ fun FocusScreen(
 
     var focusModeActive    by remember { mutableStateOf(preloadTask?.focusMode == true) }
     var focusIntensity     by remember { mutableStateOf(preloadTask?.focusIntensity ?: "standard") }
-    var focusModeAutoEnabledEnforcement by remember { mutableStateOf(false) }
-    var focusModeAutoEnabledNuclear     by remember { mutableStateOf(false) }
     var showBreakSkipPinDialog by remember { mutableStateOf(false) }
 
     var showStandaloneDialog by remember { mutableStateOf(false) }
@@ -98,9 +96,8 @@ fun FocusScreen(
     var showPinRevealDialog  by remember { mutableStateOf(false) }
     var generatedPinText     by remember { mutableStateOf("") }
     var showPinSettingsWriteError by remember { mutableStateOf(false) }
-    var pendingStartMins     by remember { mutableStateOf(0) }
-    var pendingStartApps     by remember { mutableStateOf(listOf<String>()) }
-    var pendingStartTaskId   by remember { mutableStateOf<String?>(null) }
+    var pendingStart         by remember { mutableStateOf<StartRequest?>(null) }
+    var showAlwaysOnPinGate  by remember { mutableStateOf(false) }
     var selectedTaskId       by remember { mutableStateOf(preloadTask?.id) }
     var focusModeRequirePin  by remember { mutableStateOf(preloadTask?.focusRequirePin == true) }
     var focusLockUntilTimer  by remember { mutableStateOf(false) }
@@ -169,19 +166,55 @@ fun FocusScreen(
         }
     }
 
+    // The session switches its own Focus Mode off; this only refreshes what is on screen.
     LaunchedEffect(sessionState.isActive) {
-        if (!sessionState.isActive) {
-            if (focusModeAutoEnabledEnforcement) {
-                alwaysOnEnabled = false
-                ProcessMonitor.alwaysOnEnabled = false
-                withContext(Dispatchers.IO) { Database.setSetting("always_on_enforcement", "false") }
-                focusModeAutoEnabledEnforcement = false
+        if (!sessionState.isActive) reload()
+    }
+
+    fun beginSession(request: StartRequest) {
+        scope.launch {
+            withContext(Dispatchers.IO) { FocusModeExtras.apply(request.intensity) }
+            FocusSessionService.setNotes(request.notes)
+            FocusSessionService.start(request.name, request.minutes, tid = request.taskId, blockedProcesses = request.apps)
+            TemptationLogger.clearSession()
+            distractionCount = 0
+            sessionNotes = ""
+            alwaysOnEnabled = ProcessMonitor.alwaysOnEnabled
+        }
+    }
+
+    // The Start button and Ctrl+Enter both come through here, so both honour every choice.
+    fun requestStart() {
+        val request = StartRequest(
+            name      = customTaskName.ifBlank { "Focus Session" },
+            minutes   = if (pomodoroMode) pomodoroState.workMinutes else customMinutes.toIntOrNull() ?: 25,
+            taskId    = selectedTaskId,
+            apps      = ((preloadTask?.focusBlockedApps ?: emptyList()) + sessionExtraApps).distinct(),
+            intensity = if (focusModeActive) focusIntensity else null,
+            notes     = sessionNotes.trim()
+        )
+        val requirePin = focusModeActive && focusModeRequirePin
+        scope.launch {
+            try {
+                when (val prepared = withContext(Dispatchers.IO) { SessionPin.prepareForSession(requirePin) }) {
+                    is SessionStartPin.OneTime -> {
+                        pendingStart = request
+                        generatedPinText = prepared.pin
+                        showPinRevealDialog = true
+                    }
+                    SessionStartPin.OwnPin, SessionStartPin.None -> beginSession(request)
+                }
+            } catch (failure: SettingWriteException) {
+                showPinSettingsWriteError = true
             }
-            // Auto-disable Nuclear Mode if we started it for this session
-            if (focusModeAutoEnabledNuclear && NuclearMode.manualActive) {
-                NuclearMode.disable()
-                focusModeAutoEnabledNuclear = false
-            }
+        }
+    }
+
+    fun turnAlwaysOnOff() {
+        scope.launch {
+            // With the (default-off) cool-off switch on, this only starts the 10-minute cool-off.
+            val offNow = withContext(Dispatchers.IO) { LooseningCoolOff.requestAlwaysOnOff() }
+            if (offNow) alwaysOnEnabled = false
         }
     }
 
@@ -201,19 +234,7 @@ fun FocusScreen(
                 true
             }
             Key.Enter -> {
-                if (!sessionState.isActive && !focusModeRequirePin) {
-                    val mins = if (pomodoroMode) pomodoroState.workMinutes else customMinutes.toIntOrNull() ?: 25
-                    scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { SessionPin.clearForced() }
-                        } catch (failure: SettingWriteException) {
-                            showPinSettingsWriteError = true
-                            return@launch
-                        }
-                        FocusSessionService.start(customTaskName.ifBlank { "Focus Session" }, mins, tid = selectedTaskId)
-                        TemptationLogger.clearSession()
-                    }
-                }
+                if (!sessionState.isActive) requestStart()
                 true
             }
             else -> false
@@ -337,49 +358,7 @@ fun FocusScreen(
                     }
                     ShortcutTooltip("Ctrl+Enter") {
                     Button(
-                        onClick = {
-                            val mins = if (pomodoroMode) pomodoroState.workMinutes else customMinutes.toIntOrNull() ?: 25
-                            distractionCount = 0
-                            FocusSessionService.setNotes(sessionNotes.trim())
-                            sessionNotes = ""
-                            if (focusModeActive && focusIntensity != "standard" && !alwaysOnEnabled) {
-                                alwaysOnEnabled = true
-                                ProcessMonitor.alwaysOnEnabled = true
-                                scope.launch(Dispatchers.IO) { Database.setSetting("always_on_enforcement", "true") }
-                                focusModeAutoEnabledEnforcement = true
-                            }
-                            if (focusModeActive && focusIntensity == "nuclear" && !NuclearMode.manualActive) {
-                                NuclearMode.enable()
-                                focusModeAutoEnabledNuclear = true
-                            }
-                            val extraApps = ((preloadTask?.focusBlockedApps ?: emptyList()) + sessionExtraApps).distinct()
-                            if (focusModeActive && focusModeRequirePin) {
-                                pendingStartMins   = mins
-                                pendingStartApps   = extraApps
-                                pendingStartTaskId = selectedTaskId
-                                scope.launch {
-                                    try {
-                                        generatedPinText = withContext(Dispatchers.IO) {
-                                            SessionPin.autoGenerate()
-                                        }
-                                        showPinRevealDialog = true
-                                    } catch (failure: SettingWriteException) {
-                                        showPinSettingsWriteError = true
-                                    }
-                                }
-                            } else {
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { SessionPin.clearForced() }
-                                    } catch (failure: SettingWriteException) {
-                                        showPinSettingsWriteError = true
-                                        return@launch
-                                    }
-                                    FocusSessionService.start(customTaskName.ifBlank { "Focus Session" }, mins, tid = selectedTaskId, blockedProcesses = extraApps)
-                                    TemptationLogger.clearSession()
-                                }
-                            }
-                        },
+                        onClick = { requestStart() },
                         modifier = Modifier.height(56.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = startBtnColor),
                         shape = RoundedCornerShape(12.dp)
@@ -636,9 +615,15 @@ fun FocusScreen(
                 onStartBlock         = { showStandaloneDialog = true },
                 onAddTime            = { StandaloneBlockService.addTime(it * 60_000L) },
                 onToggleAlwaysOn     = {
-                    alwaysOnEnabled = !alwaysOnEnabled
-                    ProcessMonitor.alwaysOnEnabled = alwaysOnEnabled
-                    scope.launch(Dispatchers.IO) { Database.setSetting("always_on_enforcement", alwaysOnEnabled.toString()) }
+                    if (!alwaysOnEnabled) {
+                        alwaysOnEnabled = true
+                        ProcessMonitor.alwaysOnEnabled = true
+                        scope.launch(Dispatchers.IO) { Database.setSetting("always_on_enforcement", "true") }
+                    } else if (GlobalPin.isSet()) {
+                        showAlwaysOnPinGate = true
+                    } else {
+                        turnAlwaysOnOff()
+                    }
                 }
             )
 
@@ -692,10 +677,10 @@ fun FocusScreen(
                 }
                 Button(
                     onClick = {
-                        when {
-                            focusLockUntilTimer -> { /* timer must expire */ }
-                            SessionPin.isSet()  -> showEndPinDialog = true
-                            else               -> { FocusSessionService.end(completed = false); if (pomodoroMode) BreakEnforcer.reset() }
+                        when (SessionEndRules.action(focusLockUntilTimer, SessionPin.isSet())) {
+                            SessionEndRules.Action.LOCKED  -> { /* timer must expire */ }
+                            SessionEndRules.Action.ASK_PIN -> showEndPinDialog = true
+                            SessionEndRules.Action.END     -> { FocusSessionService.end(completed = false); if (pomodoroMode) BreakEnforcer.reset() }
                         }
                     },
                     enabled = !focusLockUntilTimer,
@@ -807,15 +792,8 @@ fun FocusScreen(
             onDismiss  = { showEndPinDialog = false },
             onVerified = {
                 showEndPinDialog = false
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) { SessionPin.clearForced() }
-                    } catch (failure: SettingWriteException) {
-                        showPinSettingsWriteError = true
-                    }
-                    FocusSessionService.end(completed = false)
-                    if (pomodoroMode) BreakEnforcer.reset()
-                }
+                FocusSessionService.end(completed = false)
+                if (pomodoroMode) BreakEnforcer.reset()
             }
         )
     }
@@ -823,20 +801,32 @@ fun FocusScreen(
     if (showPinRevealDialog) {
         PinRevealDialog(
             pin = generatedPinText,
+            lockedUntilTimer = focusLockUntilTimer,
             onConfirm = {
                 showPinRevealDialog = false
-                FocusSessionService.start(customTaskName.ifBlank { "Focus Session" }, pendingStartMins, tid = pendingStartTaskId, blockedProcesses = pendingStartApps)
-                TemptationLogger.clearSession()
+                pendingStart?.let { beginSession(it) }
+                pendingStart = null
             },
             onDismiss = {
                 showPinRevealDialog = false
+                pendingStart = null
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { SessionPin.clearForced() }
+                        withContext(Dispatchers.IO) { SessionPin.discardOneTime() }
                     } catch (failure: SettingWriteException) {
                         showPinSettingsWriteError = true
                     }
                 }
+            }
+        )
+    }
+
+    if (showAlwaysOnPinGate) {
+        PinGateDialog(
+            onDismiss = { showAlwaysOnPinGate = false },
+            onSuccess = {
+                showAlwaysOnPinGate = false
+                turnAlwaysOnOff()
             }
         )
     }
@@ -881,7 +871,7 @@ fun FocusScreen(
 // ── PIN Reveal Dialog ──────────────────────────────────────────────────────────
 
 @Composable
-private fun PinRevealDialog(pin: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun PinRevealDialog(pin: String, lockedUntilTimer: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val strings = LocalizationManager.strings
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -895,6 +885,10 @@ private fun PinRevealDialog(pin: String, onConfirm: () -> Unit, onDismiss: () ->
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(strings.focusPinBody, style = MaterialTheme.typography.bodySmall, color = OnSurface2)
+                if (lockedUntilTimer) {
+                    Text("\"Lock until timer\" is on, so this PIN will not end the session early. It is only needed to quit FocusFlow.",
+                        style = MaterialTheme.typography.bodySmall, color = Warning)
+                }
                 Box(
                     modifier = Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
@@ -936,6 +930,16 @@ private fun PinRevealDialog(pin: String, onConfirm: () -> Unit, onDismiss: () ->
         dismissButton = { TextButton(onClick = onDismiss) { Text(strings.btnCancel, color = OnSurface2) } }
     )
 }
+
+/** Everything chosen on this screen for a session that is about to start. */
+private data class StartRequest(
+    val name: String,
+    val minutes: Int,
+    val taskId: String?,
+    val apps: List<String>,
+    val intensity: String?,
+    val notes: String
+)
 
 // ── Session Summary Dialog ─────────────────────────────────────────────────────
 

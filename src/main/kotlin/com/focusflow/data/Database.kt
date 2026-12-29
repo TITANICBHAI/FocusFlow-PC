@@ -2242,6 +2242,38 @@ object Database {
         }
     }
 
+    internal data class OpenFocusSession(val id: String, val startTime: LocalDateTime, val plannedMinutes: Int)
+
+    /** Focus sessions that were never given an end. */
+    @Synchronized
+    internal fun getOpenFocusSessions(): List<OpenFocusSession> {
+        if (!isReady) return emptyList()
+        return try {
+            connection.prepareStatement(
+                "SELECT id, start_time, planned_minutes FROM focus_sessions WHERE end_time IS NULL AND completed = 0"
+            ).use { ps ->
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            val start = runCatching { LocalDateTime.parse(rs.getString(2), dtFmt) }.getOrNull()
+                            if (start != null) add(OpenFocusSession(rs.getString(1), start, rs.getInt(3)))
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    @Synchronized
+    internal fun closeOpenFocusSession(id: String) {
+        if (!isReady) return
+        try {
+            connection.prepareStatement(
+                "UPDATE focus_sessions SET end_time = start_time, interrupted = 1 WHERE id = ? AND end_time IS NULL"
+            ).use { ps -> ps.setString(1, id); ps.executeUpdate() }
+        } catch (_: Exception) {}
+    }
+
     @Synchronized fun setSetting(key: String, value: String) {
         if (!isReady) return
         try {

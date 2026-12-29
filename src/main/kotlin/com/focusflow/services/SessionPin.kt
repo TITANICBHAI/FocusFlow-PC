@@ -3,6 +3,7 @@ package com.focusflow.services
 import com.focusflow.data.Database
 import com.focusflow.data.requireSuccess
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * SessionPin
@@ -22,13 +23,49 @@ object SessionPin {
 
     private const val KEY = "session_pin_hash"
 
-    fun ownPinHash(): String? = null
+    /** Says whose PIN is stored under [KEY]: chosen by the user, or made for one session. */
+    private const val OWNER_KEY = "session_pin_owner"
+    private const val OWNER_USER = "user"
+    private const val OWNER_ONE_TIME = "one-time"
+    private val generation = AtomicInteger()
 
-    fun currentGeneration(): Int = 0
+    /**
+     * The hash of the PIN the user chose in Settings, or null. A stored hash with no owner mark
+     * comes from an older version, where it could be the random PIN of a finished session that
+     * nobody remembers, so it is not treated as the user's own.
+     */
+    @Synchronized
+    fun ownPinHash(): String? {
+        val hash = (Database.readSetting(KEY) as? Database.SettingRead.Present)?.value
+        if (hash.isNullOrBlank()) return null
+        return when (val owner = Database.readSetting(OWNER_KEY)) {
+            is Database.SettingRead.Present -> hash.takeIf { owner.value == OWNER_USER }
+            Database.SettingRead.Absent -> null
+            is Database.SettingRead.Unreadable -> hash
+        }
+    }
 
-    fun discardOneTime(ifGeneration: Int? = null) {}
+    /** Changes every time a one-time PIN is made; see [discardOneTime]. */
+    fun currentGeneration(): Int = generation.get()
 
+    /**
+     * Forget the PIN of a finished session. The user's own PIN stays. Pass [ifGeneration] when
+     * this runs later than the session ended, so it cannot remove a newer session's PIN.
+     */
+    @Synchronized
+    fun discardOneTime(ifGeneration: Int? = null) {
+        if (ifGeneration != null && ifGeneration != generation.get()) return
+        if (state() != PinState.SET || ownPinHash() != null) return
+        clearForced()
+    }
+
+    /**
+     * Get the PIN ready for a session about to start. The user's own PIN is never replaced or
+     * erased. A one-time PIN is made only when they have none and asked for one.
+     */
+    @Synchronized
     fun prepareForSession(requirePin: Boolean): SessionStartPin {
+        if (ownPinHash() != null) return SessionStartPin.OwnPin
         if (requirePin) return SessionStartPin.OneTime(autoGenerate())
         clearForced()
         return SessionStartPin.None
@@ -43,7 +80,8 @@ object SessionPin {
         require(rawPin.length in PinPolicy.MIN_LENGTH..PinPolicy.MAX_LENGTH) {
             "PIN must be between ${PinPolicy.MIN_LENGTH} and ${PinPolicy.MAX_LENGTH} characters"
         }
-        Database.writeSetting(KEY, sha256(rawPin)).requireSuccess("set Session PIN")
+        Database.writeSettings(mapOf(KEY to sha256(rawPin), OWNER_KEY to OWNER_USER))
+            .requireSuccess("set Session PIN")
     }
 
     /**
@@ -51,8 +89,12 @@ object SessionPin {
      * and return the plain-text PIN so the UI can display it exactly once.
      * Every call produces a different PIN, so every session is different.
      */
+    @Synchronized
     fun autoGenerate(): String {
         val pin = PinPolicy.generate()
+        generation.incrementAndGet()
+        // Marked before the hash is written, so a new one-time PIN can never pass as the user's own.
+        Database.writeSetting(OWNER_KEY, OWNER_ONE_TIME).requireSuccess("generate Session PIN")
         PinPolicy.writeGeneratedHashAndVerifyReadBack(
             KEY,
             sha256(pin),

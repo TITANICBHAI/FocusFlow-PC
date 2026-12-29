@@ -181,9 +181,19 @@ object FocusSessionService {
         val writer = sessionWriterForTest
         val failureLogger = sessionWriteFailureLoggerForTest
 
+        // Here, not in a screen: the screen that started the session may not be open any more.
+        runCatching { FocusModeExtras.release() }
+            .onFailure { EnforcementLog.warn("FocusSessionService", "Could not switch off the session's Focus Mode", it) }
+
         // Clear state immediately — UI reflects session end without waiting for DB
         _state.value = SessionState()
         sessionId    = null
+
+        val pinGeneration = SessionPin.currentGeneration()
+        trackSessionWrite(scope.launch(Dispatchers.IO) {
+            runCatching { SessionPin.discardOneTime(pinGeneration) }
+                .onFailure { EnforcementLog.warn("FocusSessionService", "Could not forget the one-time Session PIN", it) }
+        })
 
         // Async firewall cleanup — state is already cleared so enforcement is logically
         // ended; the slow PowerShell process runs in the background without holding any

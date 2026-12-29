@@ -100,7 +100,8 @@ object PinPolicy {
         }
     }
 
-    fun cleanTypedPin(raw: String): String = raw
+    /** Enter and Tab type invisible characters into a text box; they must never become part of a PIN. */
+    fun cleanTypedPin(raw: String): String = raw.filterNot { it.isISOControl() }
 
     fun generate(): String {
         val length = GENERATED_MIN_LENGTH +

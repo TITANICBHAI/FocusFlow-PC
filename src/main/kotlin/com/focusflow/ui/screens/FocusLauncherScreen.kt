@@ -1,5 +1,6 @@
 package com.focusflow.ui.screens
 
+import com.focusflow.data.SettingWriteException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -122,6 +123,7 @@ fun FocusLauncherScreen(onNavigateToSettings: () -> Unit = {}) {
     var breaksAllowed     by remember { mutableStateOf(1) }
     var breakDurationMins by remember { mutableStateOf(5) }
     var showPinBeforeEnter by remember { mutableStateOf(false) }
+    var pinSaveFailed by remember { mutableStateOf(false) }
     var generatedPin       by remember { mutableStateOf("") }
     var allowedAppsExpanded by remember { mutableStateOf(false) }
     var showLockdownNotice by remember { mutableStateOf(true) }
@@ -1282,10 +1284,14 @@ fun FocusLauncherScreen(onNavigateToSettings: () -> Unit = {}) {
                         val saved = appsForSession.joinToString(",") { it.processName.lowercase() }
                         scope.launch(Dispatchers.IO) {
                             Database.setSetting("launcher_selected_apps", saved)
-                            val pin = FocusLauncherService.preparePin()
-                            withContext(Dispatchers.Main) {
-                                generatedPin = pin.orEmpty()
-                                showPinBeforeEnter = true
+                            try {
+                                val pin = FocusLauncherService.preparePin()
+                                withContext(Dispatchers.Main) {
+                                    generatedPin = pin.orEmpty() // empty: the user's own Session PIN
+                                    showPinBeforeEnter = true
+                                }
+                            } catch (failure: SettingWriteException) {
+                                withContext(Dispatchers.Main) { pinSaveFailed = true }
                             }
                         }
                     },
@@ -1313,35 +1319,43 @@ fun FocusLauncherScreen(onNavigateToSettings: () -> Unit = {}) {
                 Icon(Icons.Default.Key, null, tint = Purple80, modifier = Modifier.size(32.dp))
             },
             title = {
-                Text("Your Session PIN", color = OnSurface, fontWeight = FontWeight.Bold)
+                Text(if (generatedPin.isEmpty()) "Your own Session PIN" else "Your Session PIN", color = OnSurface, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Write this down — you'll need it to take breaks and end the session.",
-                        color = OnSurface2,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Box(
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Surface3)
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (generatedPin.isEmpty()) {
                         Text(
-                            generatedPin.chunked(4).joinToString(" "),
-                            color = Purple80,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            "Use the Session PIN you set in Settings to take breaks and end the session.",
+                            color = OnSurface2,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text(
+                            "Write this down — you'll need it to take breaks and end the session.",
+                            color = OnSurface2,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Surface3)
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                generatedPin.chunked(4).joinToString(" "),
+                                color = Purple80,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        Text(
+                            "This PIN will not be shown again.",
+                            color = Warning,
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    Text(
-                        "This PIN will not be shown again.",
-                        color = Warning,
-                        style = MaterialTheme.typography.bodySmall
-                    )
                 }
             },
             confirmButton = {
@@ -1375,7 +1389,7 @@ fun FocusLauncherScreen(onNavigateToSettings: () -> Unit = {}) {
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Purple80)
-                ) { Text("I've noted it — Start") }
+                ) { Text(if (generatedPin.isEmpty()) "Start" else "I've noted it — Start") }
             },
             dismissButton = {
                 // Lets the user back out before the session starts. The PIN that was
@@ -1391,6 +1405,16 @@ fun FocusLauncherScreen(onNavigateToSettings: () -> Unit = {}) {
                     }
                 ) { Text("Cancel – Go back", color = OnSurface) }
             }
+        )
+    }
+
+    if (pinSaveFailed) {
+        AlertDialog(
+            onDismissRequest = { pinSaveFailed = false },
+            containerColor = Surface2,
+            title = { Text("PIN settings could not be saved", color = OnSurface) },
+            text = { Text(com.focusflow.services.PinPolicy.SETTINGS_WRITE_ERROR, color = OnSurface2) },
+            confirmButton = { TextButton(onClick = { pinSaveFailed = false }) { Text("OK", color = Purple80) } }
         )
     }
 
