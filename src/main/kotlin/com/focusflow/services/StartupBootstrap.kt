@@ -4,6 +4,7 @@ import com.focusflow.data.models.NetworkRuleMode
 import com.focusflow.data.Database
 import com.focusflow.enforcement.AppBlocker
 import com.focusflow.enforcement.EnforcementLog
+import com.focusflow.enforcement.FirewallOwner
 import com.focusflow.enforcement.FloatingBlockOverlay
 import com.focusflow.enforcement.KillSwitchService
 import com.focusflow.enforcement.NetworkBlocker
@@ -145,7 +146,8 @@ object StartupBootstrap {
                 HostsBlocker.restoreSavedRules(saved)
                 saved.filter { it.enabled && it.mode == NetworkRuleMode.DOMAIN }
                     .mapNotNull { it.targetProcess }
-                    .forEach { NetworkBlocker.addRule(it) }
+                    // Queued, so a slow firewall cannot hold up the rest of start-up.
+                    .forEach { NetworkBlocker.requestRule(it, FirewallOwner.USER) }
             }
 
             timer.step("WeeklyReport.start") {

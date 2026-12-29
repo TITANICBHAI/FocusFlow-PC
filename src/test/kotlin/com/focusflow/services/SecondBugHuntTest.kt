@@ -154,6 +154,7 @@ class WebsiteBlockingTest {
         val startup = File("src/main/kotlin/com/focusflow/services/StartupBootstrap.kt").readText()
         assertTrue("parseTypedDomain(newPattern)" in screen)
         assertTrue("HostsBlocker.restoreSavedRules(" in startup)
+        assertTrue("NetworkBlocker.requestRule(it, FirewallOwner.USER)" in startup)
     }
 }
 
