@@ -189,11 +189,10 @@ object FocusSessionService {
         _state.value = SessionState()
         sessionId    = null
 
-        val pinGeneration = SessionPin.currentGeneration()
-        trackSessionWrite(scope.launch(Dispatchers.IO) {
-            runCatching { SessionPin.discardOneTime(pinGeneration) }
-                .onFailure { EnforcementLog.warn("FocusSessionService", "Could not forget the one-time Session PIN", it) }
-        })
+        // One small write, done now: a delayed job could be dropped at shutdown or run after a
+        // newer session's PIN had been made.
+        runCatching { SessionPin.discardOneTime() }
+            .onFailure { EnforcementLog.warn("FocusSessionService", "Could not forget the one-time Session PIN", it) }
 
         // Async firewall cleanup — state is already cleared so enforcement is logically
         // ended; the slow PowerShell process runs in the background without holding any

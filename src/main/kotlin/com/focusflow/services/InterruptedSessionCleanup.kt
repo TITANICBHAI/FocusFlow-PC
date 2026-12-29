@@ -20,25 +20,31 @@ object InterruptedSessionCleanup {
     /** Call once at start-up, before a new session can be started. */
     fun schedule() {
         val leftByEarlierRun = Database.getOpenFocusSessions().map { it.id }.toSet()
-        var waiting = closeExpired(leftByEarlierRun)
+        // Only a PIN that was already there at start-up may be forgotten later.
+        val pinGeneration = SessionPin.currentGeneration()
+        var waiting = closeExpired(leftByEarlierRun, pinGeneration = pinGeneration)
         if (waiting.isEmpty()) return
         scope.launch {
             while (waiting.isNotEmpty()) {
                 delay(30_000)
-                waiting = closeExpired(waiting)
+                waiting = closeExpired(waiting, pinGeneration = pinGeneration)
             }
         }
     }
 
     /** Closes those of [ids] whose planned time is over and returns the ones still to wait for. */
-    fun closeExpired(ids: Set<String>, now: LocalDateTime = LocalDateTime.now()): Set<String> {
+    fun closeExpired(
+        ids: Set<String>,
+        now: LocalDateTime = LocalDateTime.now(),
+        pinGeneration: Int? = null
+    ): Set<String> {
         val open = Database.getOpenFocusSessions().filter { it.id in ids }
         val (over, waiting) = open.partition {
             ChronoUnit.MINUTES.between(it.startTime, now) >= it.plannedMinutes
         }
         over.forEach { Database.closeOpenFocusSession(it.id) }
         if (waiting.isEmpty() && !FocusSessionService.state.value.isActive) {
-            runCatching { SessionPin.discardOneTime() }
+            runCatching { SessionPin.discardOneTime(pinGeneration) }
             runCatching { FocusModeExtras.release() }
         }
         return waiting.map { it.id }.toSet()
