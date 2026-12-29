@@ -849,7 +849,8 @@ fun FocusScreen(
         StartStandaloneBlockDialog(
             onDismiss = { showStandaloneDialog = false },
             onStart   = { apps, hours ->
-                StandaloneBlockService.start(apps.split(",").map { it.trim() }.filter { it.isNotBlank() }, hours * 3600_000L)
+                val names = parseTypedProcessNames(apps)
+                if (names.isNotEmpty()) StandaloneBlockService.start(names, hours * 3600_000L)
                 showStandaloneDialog = false
             }
         )
