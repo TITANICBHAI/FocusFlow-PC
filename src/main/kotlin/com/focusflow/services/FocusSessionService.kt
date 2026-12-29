@@ -309,9 +309,9 @@ object FocusSessionService {
         val latest = _state.value
         if (!latest.isActive || latest.isPaused) return false
         val elapsed = latest.elapsedSeconds + 1
-        if (elapsed >= latest.totalSeconds) return true
+        // Stored before the session ends, so the last second is part of the record.
         _state.value = latest.copy(elapsedSeconds = elapsed)
-        return false
+        return elapsed >= latest.totalSeconds
     }
 
     @Synchronized

@@ -166,23 +166,25 @@ object TaskAlarmService {
     internal fun ringDue(tasks: List<com.focusflow.data.models.Task>, now: LocalDateTime, notify: (String, String) -> Unit) {
         val today = now.toLocalDate()
         for (task in alarmCandidates(tasks)) {
-            if (task.id in firedToday) continue
-            val scheduledTime = try {
-                LocalTime.parse(task.scheduledTime!!, timeFmt)
-            } catch (_: Exception) { continue }
+            // Tasks saved before times were checked may hold "9:00" or "9pm".
+            val time = normalizeTaskTime(task.scheduledTime!!) ?: continue
+            // The time is part of the key: a task moved later the same day reminds again.
+            val key = "${task.id}@$time"
+            if (key in firedToday) continue
+            val scheduledTime = LocalTime.parse(time, timeFmt)
 
             val scheduled = LocalDateTime.of(today, scheduledTime)
             val diffSeconds = java.time.Duration.between(now, scheduled).seconds
 
             if (diffSeconds in -60L..0L) {
-                firedToday.add(task.id)
-                persistFiredId(task.id)
+                firedToday.add(key)
+                persistFiredId(key)
                 notify("Task due: ${task.title}", "Scheduled for ${task.scheduledTime} • ${task.durationMinutes}m")
                 if (SoundAversion.isEnabled) SoundAversion.playSessionStart()
             } else if (diffSeconds in 1L..300L) {
                 val minsLeft = (diffSeconds / 60).toInt() + 1
                 if (minsLeft == 5 || minsLeft == 1) {
-                    val reminderKey = "${task.id}_${minsLeft}min"
+                    val reminderKey = "${key}_${minsLeft}min"
                     if (reminderKey !in firedToday) {
                         firedToday.add(reminderKey)
                         persistFiredId(reminderKey)

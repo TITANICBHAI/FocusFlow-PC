@@ -1,5 +1,6 @@
 package com.focusflow.services
 
+import com.focusflow.data.models.NetworkRuleMode
 import com.focusflow.data.Database
 import com.focusflow.enforcement.AppBlocker
 import com.focusflow.enforcement.EnforcementLog
@@ -138,9 +139,13 @@ object StartupBootstrap {
             timer.step("DailyAllowance.start") { DailyAllowanceTracker.start() }
             timer.step("Firewall.sync") { NetworkBlocker.syncFromFirewall() }
             timer.step("Hosts.monitor") {
-                if (HostsBlocker.getBlockedDomains().isNotEmpty()) {
-                    HostsBlocker.startMonitor()
-                }
+                // Saved rules are applied again: the entries may never have been written (no
+                // administrator rights at the time) or were lost, for example after a restore.
+                val saved = runCatching { Database.getNetworkCutoffRules() }.getOrDefault(emptyList())
+                HostsBlocker.restoreSavedRules(saved)
+                saved.filter { it.enabled && it.mode == NetworkRuleMode.DOMAIN }
+                    .mapNotNull { it.targetProcess }
+                    .forEach { NetworkBlocker.addRule(it) }
             }
 
             timer.step("WeeklyReport.start") {

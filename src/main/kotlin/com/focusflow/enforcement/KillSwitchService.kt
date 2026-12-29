@@ -40,8 +40,26 @@ object KillSwitchService {
 
     internal var today: () -> LocalDate = { LocalDate.now() }
 
+    /** The day the budget in memory belongs to. */
+    @Volatile private var budgetDate: LocalDate? = null
+    @Volatile private var newDayJob: Job? = null
+
     /** Refills the budget when the calendar day has changed. */
+    @Synchronized
     internal fun rollOverIfNewDay() {
+        if (!_settingsAvailable.value) return   // the retry job reloads it
+        if (budgetDate != today()) loadPersistedSettings()
+    }
+
+    /** The app can stay running for days, so start-up alone cannot refill the budget. */
+    private fun watchForNewDay() {
+        if (newDayJob?.isActive == true) return
+        newDayJob = scope.launch {
+            while (isActive) {
+                delay(30_000L)
+                rollOverIfNewDay()
+            }
+        }
     }
 
     val isExhausted: Boolean get() = _remainingSecondsToday.value <= 0
@@ -57,6 +75,7 @@ object KillSwitchService {
         }
         settingsRetryJob?.cancel()
         settingsRetryJob = null
+        watchForNewDay()
         return true
     }
 
@@ -66,6 +85,7 @@ object KillSwitchService {
      * exhausted (the caller should notify the user).
      */
     fun activate(): Boolean {
+        rollOverIfNewDay()
         if (!_settingsAvailable.value) return false
         if (isExhausted) return false
         // compareAndSet prevents two simultaneous callers (e.g. rapid tray double-click)
@@ -81,6 +101,7 @@ object KillSwitchService {
         countdownJob = scope.launch {
             while (_isActive.value && _remainingSecondsToday.value > 0) {
                 delay(1_000L)
+                rollOverIfNewDay()
                 val newVal = (_remainingSecondsToday.value - 1).coerceAtLeast(0)
                 _remainingSecondsToday.value = newVal
                 if (newVal % 30 == 0 || newVal <= 10) saveToDb()
@@ -113,7 +134,7 @@ object KillSwitchService {
         when (val result = Database.writeSettings(
             linkedMapOf(
                 "killswitch_remaining_today" to _remainingSecondsToday.value.toString(),
-                "killswitch_reset_date" to LocalDate.now().toString()
+                "killswitch_reset_date" to (budgetDate ?: today()).toString()
             )
         )) {
             SettingWrite.Ok -> Unit
@@ -148,6 +169,7 @@ object KillSwitchService {
                 SettingRead.Absent, is SettingRead.Unreadable -> return false
             }
             _remainingSecondsToday.value = remaining
+            budgetDate = today
             _settingsAvailable.value = true
             return true
         }
@@ -160,6 +182,7 @@ object KillSwitchService {
         )) {
             SettingWrite.Ok -> {
                 _remainingSecondsToday.value = DAILY_BUDGET_SECONDS
+                budgetDate = today
                 _settingsAvailable.value = true
                 return true
             }
@@ -197,6 +220,9 @@ object KillSwitchService {
         _settingsAvailable.value = false
         _isActive.value = false
         today = { LocalDate.now() }
+        budgetDate = null
+        newDayJob?.cancel()
+        newDayJob = null
         ProcessMonitor.killSwitchActive = false
     }
 }

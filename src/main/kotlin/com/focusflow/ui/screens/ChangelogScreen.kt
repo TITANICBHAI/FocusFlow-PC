@@ -55,6 +55,13 @@ internal val CHANGELOG = listOf(
             "FIX" to "The quick block box now accepts app names on separate lines and without .exe. Before, those names blocked nothing",
             "FIX" to "The focus length you pick on the welcome screens is now used by the timer",
             "SEC" to "Turning Always-On off from the Focus screen now needs your Global PIN",
+            "FIX" to "The daily emergency break now refills at midnight while FocusFlow stays open. Before, it needed a restart",
+            "FIX" to "A pasted web address such as https://youtube.com/ is now blocked as youtube.com. Text that is not a web address is refused",
+            "FIX" to "Website rules that are switched on are applied again when FocusFlow starts",
+            "FIX" to "A finished focus session is now recorded at its full length, not one minute short",
+            "FIX" to "Task times such as 9:00 or 9pm now remind you. A time or date that cannot be understood is shown as an error instead of being ignored or replaced with today",
+            "FIX" to "A task moved to later the same day now reminds you again",
+            "FIX" to "Blocked sites starting with app., m. or mobile. are now repaired after a restart",
             "UPD" to "Slow start-up is not solved in this version. On some PCs FocusFlow still needs several seconds to start. The new timings will show where that time goes, so it can be fixed next",
             "UPD" to "Windows-specific behavior still needs hands-on verification"
         )
