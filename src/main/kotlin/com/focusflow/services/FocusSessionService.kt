@@ -285,7 +285,7 @@ object FocusSessionService {
                     SystemTrayManager.updateTooltip("FocusFlow — $taskName (${mins}m left)")
                 }
 
-                if (newElapsed >= current.totalSeconds) {
+                if (countSecond()) {
                     withContext(Dispatchers.Main) { end(completed = true) }
                     return@launch
                 }
@@ -299,15 +299,19 @@ object FocusSessionService {
                         }
                     }
                 }
-
-                // Re-read current state after the delay — pause() or end() may have fired
-                // while the coroutine was suspended. If the session is no longer active or
-                // is now paused, abort the write-back so we never overwrite isPaused = true.
-                val latest = _state.value
-                if (!latest.isActive || latest.isPaused) return@launch
-                _state.value = latest.copy(elapsedSeconds = newElapsed)
             }
         }
+    }
+
+    /** Counts one second of the running session. True when its time is up. */
+    internal fun countSecond(): Boolean {
+        // Read the state now: pause() or end() may have fired while the timer was waiting.
+        val latest = _state.value
+        if (!latest.isActive || latest.isPaused) return false
+        val elapsed = latest.elapsedSeconds + 1
+        if (elapsed >= latest.totalSeconds) return true
+        _state.value = latest.copy(elapsedSeconds = elapsed)
+        return false
     }
 
     @Synchronized

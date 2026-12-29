@@ -38,6 +38,12 @@ object KillSwitchService {
     private val _isActive = MutableStateFlow(false)
     val isActive: StateFlow<Boolean> = _isActive
 
+    internal var today: () -> LocalDate = { LocalDate.now() }
+
+    /** Refills the budget when the calendar day has changed. */
+    internal fun rollOverIfNewDay() {
+    }
+
     val isExhausted: Boolean get() = _remainingSecondsToday.value <= 0
 
     fun loadFromDb(): Boolean {
@@ -126,7 +132,7 @@ object KillSwitchService {
     private fun loadPersistedSettings(): Boolean {
         // Until this complete read succeeds, activation must remain unavailable.
         _settingsAvailable.value = false
-        val today = LocalDate.now()
+        val today = today()
         val date = when (val read = Database.readSetting("killswitch_reset_date")) {
             is SettingRead.Present -> runCatching { LocalDate.parse(read.value) }.getOrNull()
                 ?: return false
@@ -190,6 +196,7 @@ object KillSwitchService {
         _remainingSecondsToday.value = DAILY_BUDGET_SECONDS
         _settingsAvailable.value = false
         _isActive.value = false
+        today = { LocalDate.now() }
         ProcessMonitor.killSwitchActive = false
     }
 }

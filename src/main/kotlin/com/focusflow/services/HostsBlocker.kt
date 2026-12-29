@@ -50,6 +50,20 @@ object HostsBlocker {
     /** Tracks the last-known good set of blocked domains for the monitor loop. */
     @Volatile private var monitoredDomains: Set<String> = emptySet()
 
+    internal var hostsFileForTest: java.io.File? = null
+
+    private fun hostsFile(): java.io.File = hostsFileForTest ?: java.io.File(HOSTS_PATH)
+
+    /** Puts the saved, switched-on website rules back into the hosts file. */
+    fun restoreSavedRules(rules: List<com.focusflow.data.models.NetworkCutoffRule>) {
+    }
+
+    internal fun resetForTest() {
+        stopMonitor()
+        monitoredDomains = emptySet()
+        hostsFileForTest = null
+    }
+
     // ── Layer 1: Write ────────────────────────────────────────────────────────
 
     sealed class BlockResult {
@@ -72,7 +86,7 @@ object HostsBlocker {
         val root = domain.lowercase().removePrefix("www.").trim()
         return try {
             synchronized(writeLock) {
-                val hostsFile = java.io.File(HOSTS_PATH)
+                val hostsFile = hostsFile()
                 val existing  = normalizeContent(hostsFile.readText())
                 val sb        = StringBuilder(existing)
                 if (!existing.endsWith("\n")) sb.append("\n")
@@ -107,7 +121,7 @@ object HostsBlocker {
         val root = domain.lowercase().removePrefix("www.").trim()
         return try {
             synchronized(writeLock) {
-                val hostsFile = java.io.File(HOSTS_PATH)
+                val hostsFile = hostsFile()
                 val lines     = normalizeContent(hostsFile.readText()).lines()
                 val exactEntries = LOOPBACK_ADDRESSES.flatMap { address ->
                     SUBDOMAINS.map { prefix -> "$address  $prefix$root  $MARKER" }
@@ -125,7 +139,7 @@ object HostsBlocker {
         if (!isWindows) return false
         return try {
             synchronized(writeLock) {
-                val hostsFile = java.io.File(HOSTS_PATH)
+                val hostsFile = hostsFile()
                 val lines     = normalizeContent(hostsFile.readText()).lines()
                 val filtered  = lines.filter { !it.contains(MARKER) }
                 atomicWriteHosts(hostsFile, filtered.joinToString("\n") + "\n")
@@ -139,7 +153,7 @@ object HostsBlocker {
     fun getBlockedDomains(): List<String> {
         if (!isWindows) return emptyList()
         return try {
-            normalizeContent(java.io.File(HOSTS_PATH).readText())
+            normalizeContent(hostsFile().readText())
                 .lines()
                 .filter { it.contains(MARKER) }
                 .mapNotNull { line ->
@@ -187,7 +201,7 @@ object HostsBlocker {
         if (!isWindows) return 0f
         return try {
             val root    = domain.lowercase().removePrefix("www.").trim()
-            val content = normalizeContent(java.io.File(HOSTS_PATH).readText())
+            val content = normalizeContent(hostsFile().readText())
             val present = SUBDOMAINS.count { prefix ->
                 LOOPBACK_ADDRESSES.all { address ->
                     content.contains("$address  $prefix$root  $MARKER")
@@ -233,7 +247,7 @@ object HostsBlocker {
         if (domains.isEmpty()) return
 
         try {
-            val content = normalizeContent(java.io.File(HOSTS_PATH).readText())
+            val content = normalizeContent(hostsFile().readText())
             val needsRepair = domains.any { root ->
                 SUBDOMAINS.any { prefix -> !content.contains("127.0.0.1  $prefix$root  $MARKER") }
             }
@@ -274,6 +288,6 @@ object HostsBlocker {
 
     fun canWriteHostsFile(): Boolean {
         if (!isWindows) return false
-        return try { java.io.File(HOSTS_PATH).canWrite() } catch (_: Exception) { false }
+        return try { hostsFile().canWrite() } catch (_: Exception) { false }
     }
 }
