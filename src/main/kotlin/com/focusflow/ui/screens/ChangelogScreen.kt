@@ -36,6 +36,10 @@ internal val CHANGELOG = listOf(
         badge      = "RELEASED",
         badgeColor = Success,
         changes    = listOf(
+            "NEW" to "Every sound in Settings now has a \"No sound\" choice, including the session end and 25/50/75% progress chimes",
+            "FIX" to "Your chosen chimes and volume now apply as soon as FocusFlow starts, not only after you open Settings",
+            "FIX" to "Turning sounds off on the Block Defense screen now takes effect at once",
+            "FIX" to "A break now starts with only the break chime you chose",
             "NEW" to "A small \"Starting safely\" window now shows when FocusFlow takes more than about 3 seconds to start, so you can see it is still working. You can hide it. It also appears when you open FocusFlow again while it is starting. Before, nothing was shown until it was ready",
             "FIX" to "Opening FocusFlow while it is already running now brings the running copy to the front, even when Windows or a security tool stops FocusFlow from opening its start-up file. Before, you could be left with a \"waiting\" window that did not go away",
             "FIX" to "If another copy is still using the database for a moment during start-up, FocusFlow now keeps waiting and starts by itself. Before, this could turn into \"Database unavailable\" and needed the Retry button. While it waits, it no longer touches the other copy's temporary database files",

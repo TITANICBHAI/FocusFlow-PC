@@ -48,7 +48,7 @@ object NotificationService {
             type = TrayIcon.MessageType.INFO
         )
         SystemTrayManager.updateTooltip("FocusFlow — Break ($minutes m)")
-        SoundAversion.playSessionEnd()
+        // No sound here: BreakEnforcer plays the break chime the person chose.
     }
 
     fun breakEnded() {

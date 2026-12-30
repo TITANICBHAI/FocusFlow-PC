@@ -74,6 +74,14 @@ object SoundAversion {
 
     /** Applies the saved sound choices; [read] returns a setting or null when it was never saved. */
     fun loadSettings(read: (String) -> String?) {
+        fun style(key: String) = ChimeStyle.entries.firstOrNull { it.name == read(key) } ?: ChimeStyle.DEFAULT
+        isEnabled = read("sound_aversion") != "false"
+        volumeMultiplier = read("sound_volume")?.toFloatOrNull() ?: 1.0f
+        workChimeStyle = style("pomodoro_work_chime")
+        breakChimeStyle = style("pomodoro_break_chime")
+        blockAlertStyle = style("aversion_sound_style")
+        sessionEndEnabled = read("sound_session_end") != "false"
+        milestoneEnabled = read("sound_milestone") != "false"
     }
 
     internal fun resetForTest() {
@@ -91,7 +99,7 @@ object SoundAversion {
 
     /** Harsh 880 Hz buzz — immediate aversive feedback when an app is blocked. */
     fun playBlockAlert() {
-        if (!isEnabled) return
+        if (!isEnabled || blockAlertStyle == ChimeStyle.NONE) return
         launchSound {
             tryPlay {
                 when (blockAlertStyle) {
@@ -131,7 +139,7 @@ object SoundAversion {
      * MINIMAL: barely-there single quiet note.
      */
     fun playSessionStart() {
-        if (!isEnabled) return
+        if (!isEnabled || workChimeStyle == ChimeStyle.NONE) return
         launchSound {
             tryPlay {
                 when (workChimeStyle) {
@@ -168,7 +176,7 @@ object SoundAversion {
 
     /** Two-tone descend — session completion cue. */
     fun playSessionEnd() {
-        if (!isEnabled) return
+        if (!isEnabled || !sessionEndEnabled) return
         launchSound {
             tryPlay {
                 playNote(660.0, 0.15, volume = 0.55f)
@@ -187,7 +195,7 @@ object SoundAversion {
      * MINIMAL: near-silent single note.
      */
     fun playBreakReminder() {
-        if (!isEnabled) return
+        if (!isEnabled || breakChimeStyle == ChimeStyle.NONE) return
         launchSound {
             tryPlay {
                 when (breakChimeStyle) {
@@ -221,7 +229,7 @@ object SoundAversion {
      * Rewarding enough to feel like an achievement without breaking flow.
      */
     fun playMilestone() {
-        if (!isEnabled) return
+        if (!isEnabled || !milestoneEnabled) return
         launchSound {
             tryPlay {
                 playNote(440.0, 0.10, volume = 0.45f)
