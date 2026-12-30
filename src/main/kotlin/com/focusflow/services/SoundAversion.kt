@@ -13,7 +13,8 @@ enum class ChimeStyle(val label: String) {
     SOFT_BELL("Soft Bell"),
     DIGITAL("Digital"),
     DEEP("Deep"),
-    MINIMAL("Minimal")
+    MINIMAL("Minimal"),
+    NONE("No sound")
 }
 
 /**
@@ -63,12 +64,35 @@ object SoundAversion {
     /** Sound preset used when a blocked app is detected. */
     @Volatile var blockAlertStyle: ChimeStyle = ChimeStyle.DEFAULT
 
+    /** The two sounds that have no style to choose, only on or off. */
+    @Volatile var sessionEndEnabled: Boolean = true
+    @Volatile var milestoneEnabled: Boolean = true
+
+    /** Starts one sound in the background. Replaced in tests, which have no audio device. */
+    internal var launchSound: (suspend () -> Unit) -> Unit = { block -> scope.launch { block() } }
+    private val defaultLaunchSound = launchSound
+
+    /** Applies the saved sound choices; [read] returns a setting or null when it was never saved. */
+    fun loadSettings(read: (String) -> String?) {
+    }
+
+    internal fun resetForTest() {
+        isEnabled = true
+        volumeMultiplier = 1.0f
+        workChimeStyle = ChimeStyle.DEFAULT
+        breakChimeStyle = ChimeStyle.DEFAULT
+        blockAlertStyle = ChimeStyle.DEFAULT
+        sessionEndEnabled = true
+        milestoneEnabled = true
+        launchSound = defaultLaunchSound
+    }
+
     // ── Layer 2: Sound event library ─────────────────────────────────────────
 
     /** Harsh 880 Hz buzz — immediate aversive feedback when an app is blocked. */
     fun playBlockAlert() {
         if (!isEnabled) return
-        scope.launch {
+        launchSound {
             tryPlay {
                 when (blockAlertStyle) {
                     ChimeStyle.DEFAULT -> {
@@ -92,6 +116,7 @@ object SoundAversion {
                     }
                     ChimeStyle.DEEP -> playNote(220.0, 0.40, volume = 0.65f)
                     ChimeStyle.MINIMAL -> playNote(440.0, 0.10, volume = 0.28f)
+                    ChimeStyle.NONE -> Unit
                 }
             }
         }
@@ -107,7 +132,7 @@ object SoundAversion {
      */
     fun playSessionStart() {
         if (!isEnabled) return
-        scope.launch {
+        launchSound {
             tryPlay {
                 when (workChimeStyle) {
                     ChimeStyle.DEFAULT -> {
@@ -135,6 +160,7 @@ object SoundAversion {
                     ChimeStyle.MINIMAL -> {
                         playNote(440.0, 0.10, volume = 0.28f)
                     }
+                    ChimeStyle.NONE -> Unit
                 }
             }
         }
@@ -143,7 +169,7 @@ object SoundAversion {
     /** Two-tone descend — session completion cue. */
     fun playSessionEnd() {
         if (!isEnabled) return
-        scope.launch {
+        launchSound {
             tryPlay {
                 playNote(660.0, 0.15, volume = 0.55f)
                 delay(35)
@@ -162,7 +188,7 @@ object SoundAversion {
      */
     fun playBreakReminder() {
         if (!isEnabled) return
-        scope.launch {
+        launchSound {
             tryPlay {
                 when (breakChimeStyle) {
                     ChimeStyle.DEFAULT -> {
@@ -184,6 +210,7 @@ object SoundAversion {
                     ChimeStyle.MINIMAL -> {
                         playNote(523.0, 0.09, volume = 0.22f)
                     }
+                    ChimeStyle.NONE -> Unit
                 }
             }
         }
@@ -195,7 +222,7 @@ object SoundAversion {
      */
     fun playMilestone() {
         if (!isEnabled) return
-        scope.launch {
+        launchSound {
             tryPlay {
                 playNote(440.0, 0.10, volume = 0.45f)
                 delay(20)
@@ -215,7 +242,7 @@ object SoundAversion {
      */
     fun playNuclearAlert() {
         if (!isEnabled) return
-        scope.launch {
+        launchSound {
             tryPlay {
                 repeat(3) {
                     playNote(220.0, 0.07, volume = 0.75f)
