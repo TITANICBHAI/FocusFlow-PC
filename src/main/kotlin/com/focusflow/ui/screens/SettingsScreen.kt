@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     openBackupRecovery: Boolean = false,
@@ -109,6 +110,8 @@ fun SettingsScreen(
     var pomodoroSaved  by remember { mutableStateOf(false) }
     var workChime  by remember { mutableStateOf(ChimeStyle.DEFAULT) }
     var breakChime by remember { mutableStateOf(ChimeStyle.DEFAULT) }
+    var sessionEndSound by remember { mutableStateOf(true) }
+    var milestoneSound  by remember { mutableStateOf(true) }
 
     fun reload() {
         scope.launch {
@@ -124,6 +127,8 @@ fun SettingsScreen(
             val wc         = withContext(Dispatchers.IO) { Database.getSetting("pomodoro_work_chime")  ?: ChimeStyle.DEFAULT.name }
             val bc         = withContext(Dispatchers.IO) { Database.getSetting("pomodoro_break_chime") ?: ChimeStyle.DEFAULT.name }
             val ac         = withContext(Dispatchers.IO) { Database.getSetting("aversion_sound_style") ?: ChimeStyle.DEFAULT.name }
+            val endSound    = withContext(Dispatchers.IO) { Database.getSetting("sound_session_end") != "false" }
+            val markSound   = withContext(Dispatchers.IO) { Database.getSetting("sound_milestone") != "false" }
             val lockUntil   = withContext(Dispatchers.IO) { Database.getSetting("focus_lock_until_timer") == "true" }
             val crashRep    = withContext(Dispatchers.IO) {
                 com.focusflow.services.TelemetryConsent.isGranted()
@@ -161,6 +166,10 @@ fun SettingsScreen(
             SoundAversion.workChimeStyle  = workChime
             SoundAversion.breakChimeStyle = breakChime
             SoundAversion.blockAlertStyle = aversionSound
+            sessionEndSound = endSound
+            milestoneSound  = markSound
+            SoundAversion.sessionEndEnabled = endSound
+            SoundAversion.milestoneEnabled  = markSound
             focusLockUntilTimer = lockUntil
             crashReportsEnabled = crashRep
         }
@@ -608,7 +617,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.PlayCircle, null, tint = Purple80, modifier = Modifier.size(16.dp))
                     Text("Work session start", style = MaterialTheme.typography.bodySmall, color = OnSurface, fontWeight = FontWeight.Medium, modifier = Modifier.width(148.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChimeStyle.entries.forEach { style ->
                             val sel = workChime == style
                             FilterChip(
@@ -648,7 +657,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.Default.Coffee, null, tint = Success, modifier = Modifier.size(16.dp))
                     Text("Break start", style = MaterialTheme.typography.bodySmall, color = OnSurface, fontWeight = FontWeight.Medium, modifier = Modifier.width(148.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChimeStyle.entries.forEach { style ->
                             val sel = breakChime == style
                             FilterChip(
@@ -677,6 +686,25 @@ fun SettingsScreen(
                         Text("Preview", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+                SoundOnOffRow("Session end", sessionEndSound, onPreview = { SoundAversion.playSessionEnd() }) { on ->
+                    sessionEndSound = on
+                    SoundAversion.sessionEndEnabled = on
+                    scope.launch(Dispatchers.IO) { Database.setSetting("sound_session_end", on.toString()) }
+                }
+                Spacer(Modifier.height(8.dp))
+                SoundOnOffRow("Progress (25, 50, 75%)", milestoneSound, onPreview = { SoundAversion.playMilestone() }) { on ->
+                    milestoneSound = on
+                    SoundAversion.milestoneEnabled = on
+                    scope.launch(Dispatchers.IO) { Database.setSetting("sound_milestone", on.toString()) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "The work chime also plays when a task is due and when a break ends.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurface2
+                )
             }
         }
 
@@ -765,7 +793,7 @@ fun SettingsScreen(
                             color = OnSurface2,
                             modifier = Modifier.width(104.dp)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ChimeStyle.entries.forEach { style ->
                                 FilterChip(
                                     selected = aversionSound == style,
@@ -2143,4 +2171,37 @@ private fun AddAllowanceDialog(onDismiss: () -> Unit, onSave: (DailyAllowance) -
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(LocalizationManager.strings.btnCancel, color = OnSurface2) } }
     )
+}
+
+/** A sound with no style to choose: the default one, or none. */
+@Composable
+private fun SoundOnOffRow(label: String, on: Boolean, onPreview: () -> Unit, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(Icons.Default.PlayCircle, null, tint = Purple80, modifier = Modifier.size(16.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = OnSurface, fontWeight = FontWeight.Medium, modifier = Modifier.width(148.dp))
+        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(true to ChimeStyle.DEFAULT.label, false to ChimeStyle.NONE.label).forEach { (value, text) ->
+                FilterChip(
+                    selected = on == value,
+                    onClick = { onChange(value) },
+                    label = { Text(text, style = MaterialTheme.typography.bodySmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Purple80.copy(alpha = 0.18f),
+                        selectedLabelColor     = Purple80,
+                        containerColor         = Surface3,
+                        labelColor             = OnSurface2
+                    )
+                )
+            }
+        }
+        OutlinedButton(onClick = onPreview, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+            Icon(Icons.AutoMirrored.Filled.VolumeUp, null, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Preview", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

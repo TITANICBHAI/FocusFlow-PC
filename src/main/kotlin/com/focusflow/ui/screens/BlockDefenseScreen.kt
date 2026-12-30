@@ -1,5 +1,6 @@
 package com.focusflow.ui.screens
 
+import com.focusflow.services.SoundAversion
 import com.focusflow.ui.components.FfVerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -371,6 +372,7 @@ fun BlockDefenseScreen(onNavigateToVpn: () -> Unit = {}, onNavigateToAppBlocker:
                 iconColor = if (soundAversion) Warning else OnSurface2
             ) { newVal ->
                 soundAversion = newVal
+                SoundAversion.isEnabled = newVal
                 scope.launch { withContext(Dispatchers.IO) { Database.setSetting("sound_aversion", newVal.toString()) } }
             }
             Spacer(Modifier.height(6.dp))
