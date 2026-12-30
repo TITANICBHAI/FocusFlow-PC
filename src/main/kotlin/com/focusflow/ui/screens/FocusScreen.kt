@@ -1033,7 +1033,7 @@ private data class StartRequest(
 // ── Session Summary Dialog ─────────────────────────────────────────────────────
 
 @Composable
-private fun SessionSummaryDialog(
+internal fun SessionSummaryDialog(
     summary: SessionSummary,
     askDone: Boolean,
     canAddTime: Boolean,
