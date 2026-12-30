@@ -86,7 +86,7 @@ object StartupBootstrap {
     private fun readStartupSettings() {
         ProcessMonitor.alwaysOnEnabled =
             alwaysOnEnabledFromSetting(Database.readSetting("always_on_enforcement"))
-        SoundAversion.loadSettings { Database.getSetting(it) }
+        SoundAversion.loadSettings(read = { Database.getSetting(it) })
         FocusSessionService.pomodoroMode = Database.getSetting("pomodoro_mode") == "true"
         AppBlocker.overlayEnabled =
             Database.getSetting("block_overlay_enabled") != "false"
