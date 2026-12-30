@@ -32,7 +32,8 @@ class SessionChoicesTest {
         assertEquals(
             SessionChoices(
                 name = "Task a", minutes = "40", taskId = "a", focusMode = true, intensity = "deep",
-                requirePin = true, extraApps = setOf("mine.exe", "game.exe"), taskApps = setOf("game.exe")
+                requirePin = true, extraApps = setOf("mine.exe", "game.exe"), taskApps = setOf("game.exe"),
+                focusFromTask = true
             ),
             picked
         )
