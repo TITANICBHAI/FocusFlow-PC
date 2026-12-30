@@ -1,6 +1,6 @@
 package com.focusflow.ui.screens
 
-import androidx.compose.ui.ExperimentalTestApi
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
