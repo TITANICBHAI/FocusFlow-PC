@@ -36,6 +36,10 @@ internal val CHANGELOG = listOf(
         badge      = "RELEASED",
         badgeColor = Success,
         changes    = listOf(
+            "NEW" to "When a task's session ends, FocusFlow asks whether the task is done, or adds 15, 30, 45 or 60 more minutes",
+            "FIX" to "Quick picks on the Focus screen now bring the task's Focus Mode, blocked apps and PIN requirement",
+            "FIX" to "A task's blocked apps and Focus Mode no longer carry into the next session",
+            "FIX" to "New task: the cursor starts in the title, Enter saves, and an empty title is pointed out",
             "NEW" to "Every sound in Settings now has a \"No sound\" choice, including the session end and 25/50/75% progress chimes",
             "FIX" to "Your chosen chimes and volume now apply as soon as FocusFlow starts, not only after you open Settings",
             "FIX" to "Turning sounds off on the Block Defense screen now takes effect at once",

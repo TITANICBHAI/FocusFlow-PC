@@ -76,6 +76,9 @@ object FocusSessionService {
         )
     }
 
+    private var sessionIntensity: String? = null
+    private var sessionRequirePin = false
+
     /**
      * Start a new focus session.
      *
@@ -103,6 +106,8 @@ object FocusSessionService {
         plannedMinutes   = minutes
         taskId           = tid
         sessionStartTime = newStartTime
+        sessionIntensity  = focusIntensity
+        sessionRequirePin = requirePin
 
         _state.value = SessionState(
             isActive         = true,
@@ -183,6 +188,9 @@ object FocusSessionService {
         val sid          = sessionId
         val tid          = taskId
         val planned      = plannedMinutes
+        val extraApps    = _state.value.blockedProcesses
+        val intensity    = sessionIntensity
+        val needsPin     = sessionRequirePin
         val startT       = sessionStartTime ?: endTime
         val pendingStartWrite = startWriteJob
         val writer = sessionWriterForTest
@@ -241,7 +249,11 @@ object FocusSessionService {
                 taskName        = name,
                 actualMinutes   = elapsed / 60,
                 blockedAttempts = attempts,
-                completed       = completed
+                completed       = completed,
+                taskId          = tid,
+                blockedProcesses = extraApps,
+                focusIntensity  = intensity,
+                requirePin      = needsPin
             )
             _lastSummary.value = summary
             scope.launch(Dispatchers.Default) {

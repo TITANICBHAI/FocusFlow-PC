@@ -430,6 +430,26 @@ fun AddTaskDialog(onDismiss: () -> Unit, onSave: (Task) -> Unit) {
     val startDate = parseTaskDate(date) ?: LocalDate.now()
     val endResult = if (recurring) TaskSeriesService.resolveEndDate(endText, startDate) else EndDateResult.Valid(null)
 
+    val titleFocus = remember { FocusRequester() }
+    var titleMissing by remember { mutableStateOf(false) }
+
+    fun save() {
+        if (title.isBlank()) {
+            titleMissing = true
+            return
+        }
+        if (dateError || timeError || endResult is EndDateResult.Invalid) return
+        val parsedDate = parseTaskDate(date) ?: LocalDate.now()
+        val tagList = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        onSave(Task(id = UUID.randomUUID().toString(), title = title.trim(), description = description.trim(), durationMinutes = duration.toIntOrNull() ?: 25, scheduledDate = parsedDate, scheduledTime = normalizeTaskTime(time), priority = priority, tags = tagList, focusMode = focusMode, focusIntensity = if (focusMode) focusIntensity else "standard", focusBlockedApps = if (focusMode) selectedBlockedApps.toList() else emptyList(), focusRequirePin = focusMode && requirePin, recurring = recurring, recurringType = if (recurring) recurringType else null, recurringUntil = if (recurring) (endResult as? EndDateResult.Valid)?.date else null, createdAt = LocalDateTime.now()))
+    }
+    val enterSaves = Modifier.onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+            save()
+            true
+        } else false
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Surface2,
@@ -438,11 +458,12 @@ fun AddTaskDialog(onDismiss: () -> Unit, onSave: (Task) -> Unit) {
             val dialogScrollState = rememberScrollState()
             Box(modifier = Modifier.width(420.dp).heightIn(max = 520.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().verticalScroll(dialogScrollState).padding(end = 10.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(strings.tasksFieldTitle) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), singleLine = true)
+                OutlinedTextField(value = title, onValueChange = { title = it; titleMissing = false }, label = { Text(strings.tasksFieldTitle) }, modifier = Modifier.fillMaxWidth().focusRequester(titleFocus).then(enterSaves), colors = fieldColors(), singleLine = true, isError = titleMissing, supportingText = inputHint(titleMissing, "Give the task a name"))
+                LaunchedEffect(Unit) { runCatching { titleFocus.requestFocus() } }
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text(strings.tasksFieldDescOpt) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(strings.tasksFieldDate) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true, isError = dateError, supportingText = inputHint(dateError, "Use YYYY-MM-DD"))
-                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text(strings.tasksFieldTime) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true, isError = timeError, supportingText = inputHint(timeError, "Use HH:mm, e.g. 09:00"))
+                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(strings.tasksFieldDate) }, modifier = Modifier.weight(1f).then(enterSaves), colors = fieldColors(), singleLine = true, isError = dateError, supportingText = inputHint(dateError, "Use YYYY-MM-DD"))
+                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text(strings.tasksFieldTime) }, modifier = Modifier.weight(1f).then(enterSaves), colors = fieldColors(), singleLine = true, isError = timeError, supportingText = inputHint(timeError, "Use HH:mm, e.g. 09:00"))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(strings.tasksFieldDurationLabel, color = OnSurface2, style = MaterialTheme.typography.bodySmall)
@@ -595,10 +616,7 @@ fun AddTaskDialog(onDismiss: () -> Unit, onSave: (Task) -> Unit) {
         confirmButton = {
             Button(
                 onClick = {
-                    if (title.isBlank() || dateError || timeError) return@Button
-                    val parsedDate = parseTaskDate(date) ?: LocalDate.now()
-                    val tagList = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                    onSave(Task(id = UUID.randomUUID().toString(), title = title.trim(), description = description.trim(), durationMinutes = duration.toIntOrNull() ?: 25, scheduledDate = parsedDate, scheduledTime = normalizeTaskTime(time), priority = priority, tags = tagList, focusMode = focusMode, focusIntensity = if (focusMode) focusIntensity else "standard", focusBlockedApps = if (focusMode) selectedBlockedApps.toList() else emptyList(), focusRequirePin = focusMode && requirePin, recurring = recurring, recurringType = if (recurring) recurringType else null, recurringUntil = if (recurring) (endResult as? EndDateResult.Valid)?.date else null, createdAt = LocalDateTime.now()))
+                    save()
                 },
                 enabled = endResult !is EndDateResult.Invalid,
                 colors = ButtonDefaults.buttonColors(containerColor = Purple80)

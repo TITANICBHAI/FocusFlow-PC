@@ -65,6 +65,7 @@ import kotlin.math.min
 @Composable
 fun FocusScreen(
     preloadTask: Task? = null,
+    onPreloadConsumed: () -> Unit = {},
     onOpenAllowances: () -> Unit = {}
 ) {
     val sessionState    by FocusSessionService.state.collectAsState()
@@ -73,8 +74,12 @@ fun FocusScreen(
     val standaloneBlock by StandaloneBlockService.block.collectAsState()
     val lastSummary     by FocusSessionService.lastSummary.collectAsState()
 
-    var customTaskName by remember { mutableStateOf(preloadTask?.title ?: "") }
-    var customMinutes  by remember { mutableStateOf((preloadTask?.durationMinutes ?: pomodoroState.workMinutes).toString()) }
+    val initial = remember {
+        val blank = SessionChoices(minutes = pomodoroState.workMinutes.toString())
+        preloadTask?.let(blank::withTask) ?: blank
+    }
+    var customTaskName by remember { mutableStateOf(initial.name) }
+    var customMinutes  by remember { mutableStateOf(initial.minutes) }
     var pomodoroMode   by remember { mutableStateOf(false) }
     var sessionNotes      by remember { mutableStateOf("") }
     var distractionCount  by remember { mutableStateOf(0) }
@@ -87,8 +92,8 @@ fun FocusScreen(
     }
     var keywordCount         by remember { mutableStateOf(0) }
 
-    var focusModeActive    by remember { mutableStateOf(preloadTask?.focusMode == true) }
-    var focusIntensity     by remember { mutableStateOf(preloadTask?.focusIntensity ?: "standard") }
+    var focusModeActive    by remember { mutableStateOf(initial.focusMode) }
+    var focusIntensity     by remember { mutableStateOf(initial.intensity) }
     var showBreakSkipPinDialog by remember { mutableStateOf(false) }
 
     var showStandaloneDialog by remember { mutableStateOf(false) }
@@ -98,11 +103,14 @@ fun FocusScreen(
     var showPinSettingsWriteError by remember { mutableStateOf(false) }
     var pendingStart         by remember { mutableStateOf<StartRequest?>(null) }
     var showAlwaysOnPinGate  by remember { mutableStateOf(false) }
-    var selectedTaskId       by remember { mutableStateOf(preloadTask?.id) }
-    var focusModeRequirePin  by remember { mutableStateOf(preloadTask?.focusRequirePin == true) }
+    var selectedTaskId       by remember { mutableStateOf(initial.taskId) }
+    var focusModeRequirePin  by remember { mutableStateOf(initial.requirePin) }
+    var taskApps             by remember { mutableStateOf(initial.taskApps) }
+    var focusFromTask        by remember { mutableStateOf(initial.focusFromTask) }
+    var sessionFromTask      by remember { mutableStateOf(false) }
     var focusLockUntilTimer  by remember { mutableStateOf(false) }
-    var showAdvanced         by remember { mutableStateOf(false) }
-    var sessionExtraApps     by remember { mutableStateOf(setOf<String>()) }
+    var showAdvanced         by remember { mutableStateOf(initial.focusMode || initial.extraApps.isNotEmpty()) }
+    var sessionExtraApps     by remember { mutableStateOf(initial.extraApps) }
     var showSessionAppPicker by remember { mutableStateOf(false) }
     var scannedApps          by remember { mutableStateOf(listOf<ScannedApp>()) }
 
@@ -155,27 +163,56 @@ fun FocusScreen(
         focusLockUntilTimer = withContext(Dispatchers.IO) { Database.getSetting("focus_lock_until_timer") == "true" }
     }
 
+    fun choices() = SessionChoices(
+        name = customTaskName, minutes = customMinutes, taskId = selectedTaskId,
+        focusMode = focusModeActive, intensity = focusIntensity, requirePin = focusModeRequirePin,
+        extraApps = sessionExtraApps, taskApps = taskApps, focusFromTask = focusFromTask
+    )
+
+    fun show(chosen: SessionChoices) {
+        customTaskName      = chosen.name
+        customMinutes       = chosen.minutes
+        selectedTaskId      = chosen.taskId
+        focusModeActive     = chosen.focusMode
+        focusIntensity      = chosen.intensity
+        focusModeRequirePin = chosen.requirePin
+        sessionExtraApps    = chosen.extraApps
+        taskApps            = chosen.taskApps
+        focusFromTask       = chosen.focusFromTask
+    }
+
+    // Task cards, the Dashboard and the quick picks all load a task this way.
+    fun loadTask(task: Task) {
+        show(choices().withTask(task))
+        if (task.focusMode || task.focusBlockedApps.isNotEmpty()) showAdvanced = true
+    }
+
     LaunchedEffect(preloadTask) {
         preloadTask?.let {
-            customTaskName      = it.title
-            customMinutes       = it.durationMinutes.toString()
-            focusModeActive     = it.focusMode
-            focusIntensity      = it.focusIntensity
-            focusModeRequirePin = it.focusRequirePin
-            selectedTaskId      = it.id
+            loadTask(it)
+            onPreloadConsumed()
         }
     }
 
     // The session switches its own Focus Mode off; this only refreshes what is on screen.
     LaunchedEffect(sessionState.isActive) {
-        if (!sessionState.isActive) reload()
+        if (!sessionState.isActive) {
+            // Pomodoro cycles carry on with the same task; otherwise the next session starts clean.
+            if (sessionFromTask && !pomodoroMode) show(choices().afterTaskSession())
+            sessionFromTask = false
+            reload()
+        }
     }
 
     fun beginSession(request: StartRequest) {
         scope.launch {
             withContext(Dispatchers.IO) { FocusModeExtras.apply(request.intensity) }
             FocusSessionService.setNotes(request.notes)
-            FocusSessionService.start(request.name, request.minutes, tid = request.taskId, blockedProcesses = request.apps)
+            sessionFromTask = request.taskId != null || taskApps.isNotEmpty() || focusFromTask
+            FocusSessionService.start(
+                request.name, request.minutes, tid = request.taskId, blockedProcesses = request.apps,
+                focusIntensity = request.intensity, requirePin = request.requirePin
+            )
             TemptationLogger.clearSession()
             distractionCount = 0
             sessionNotes = ""
@@ -183,20 +220,11 @@ fun FocusScreen(
         }
     }
 
-    // The Start button and Ctrl+Enter both come through here, so both honour every choice.
-    fun requestStart() {
-        val request = StartRequest(
-            name      = customTaskName.ifBlank { "Focus Session" },
-            minutes   = if (pomodoroMode) pomodoroState.workMinutes else customMinutes.toIntOrNull() ?: 25,
-            taskId    = selectedTaskId,
-            apps      = ((preloadTask?.focusBlockedApps ?: emptyList()) + sessionExtraApps).distinct(),
-            intensity = if (focusModeActive) focusIntensity else null,
-            notes     = sessionNotes.trim()
-        )
-        val requirePin = focusModeActive && focusModeRequirePin
+    // Every new session comes through here, so each one gets its PIN.
+    fun startWith(request: StartRequest) {
         scope.launch {
             try {
-                when (val prepared = withContext(Dispatchers.IO) { SessionPin.prepareForSession(requirePin) }) {
+                when (val prepared = withContext(Dispatchers.IO) { SessionPin.prepareForSession(request.requirePin) }) {
                     is SessionStartPin.OneTime -> {
                         pendingStart = request
                         generatedPinText = prepared.pin
@@ -207,6 +235,50 @@ fun FocusScreen(
             } catch (failure: SettingWriteException) {
                 showPinSettingsWriteError = true
             }
+        }
+    }
+
+    // The Start button and Ctrl+Enter both come through here, so both honour every choice.
+    fun requestStart() {
+        startWith(
+            StartRequest(
+                name       = customTaskName.ifBlank { "Focus Session" },
+                minutes    = if (pomodoroMode) pomodoroState.workMinutes else customMinutes.toIntOrNull() ?: 25,
+                taskId     = selectedTaskId,
+                apps       = sessionExtraApps.toList(),
+                intensity  = if (focusModeActive) focusIntensity else null,
+                notes      = sessionNotes.trim(),
+                requirePin = focusModeActive && focusModeRequirePin
+            )
+        )
+    }
+
+    // More time on the task that just ended, with the same protection.
+    fun addTime(summary: SessionSummary, minutes: Int) {
+        val apps = summary.blockedProcesses.toSet()
+        val intensity = summary.focusIntensity
+        show(
+            SessionChoices(
+                name = summary.taskName, minutes = minutes.toString(), taskId = summary.taskId,
+                focusMode = intensity != null, intensity = intensity ?: "standard",
+                requirePin = summary.requirePin, extraApps = apps, taskApps = apps,
+                focusFromTask = intensity != null
+            )
+        )
+        startWith(
+            StartRequest(
+                summary.taskName, minutes, summary.taskId, summary.blockedProcesses,
+                intensity, notes = "", requirePin = summary.requirePin
+            )
+        )
+    }
+
+    fun markDone(taskId: String) {
+        show(choices().afterTaskSession())
+        scope.launch {
+            withContext(Dispatchers.IO) { Database.completeTask(taskId) }
+            ReviewPromptService.triggerCheck()
+            reload()
         }
     }
 
@@ -407,7 +479,7 @@ fun FocusScreen(
                         recentTasks.take(8).forEach { task ->
                             FilterChip(
                                 selected = customTaskName == task.title,
-                                onClick  = { customTaskName = task.title; customMinutes = task.durationMinutes.toString(); selectedTaskId = task.id },
+                                onClick  = { loadTask(task) },
                                 label    = { Text(task.title, maxLines = 1, style = MaterialTheme.typography.bodySmall) },
                                 colors   = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = Purple80.copy(alpha = 0.20f),
@@ -780,10 +852,25 @@ fun FocusScreen(
     }
 
     // ── Session summary dialog ─────────────────────────────────────────────────
-    if (lastSummary != null) {
+    lastSummary?.let { summary ->
+        var finishedTask by remember(summary) { mutableStateOf<Task?>(null) }
+        LaunchedEffect(summary) {
+            finishedTask = summary.taskId?.let { withContext(Dispatchers.IO) { Database.getTaskById(it) } }
+        }
         SessionSummaryDialog(
-            summary   = lastSummary!!,
-            onDismiss = { FocusSessionService.clearSummary() }
+            summary    = summary,
+            askDone    = needsDoneQuestion(finishedTask),
+            // A Pomodoro break that has already begun is not cut short from here.
+            canAddTime = pomodoroState.phase == BreakPhase.IDLE,
+            onMarkDone = {
+                FocusSessionService.clearSummary()
+                summary.taskId?.let { markDone(it) }
+            },
+            onAddTime  = { minutes ->
+                FocusSessionService.clearSummary()
+                addTime(summary, minutes)
+            },
+            onDismiss  = { FocusSessionService.clearSummary() }
         )
     }
 
@@ -939,13 +1026,21 @@ private data class StartRequest(
     val taskId: String?,
     val apps: List<String>,
     val intensity: String?,
-    val notes: String
+    val notes: String,
+    val requirePin: Boolean
 )
 
 // ── Session Summary Dialog ─────────────────────────────────────────────────────
 
 @Composable
-private fun SessionSummaryDialog(summary: SessionSummary, onDismiss: () -> Unit) {
+private fun SessionSummaryDialog(
+    summary: SessionSummary,
+    askDone: Boolean,
+    canAddTime: Boolean,
+    onMarkDone: () -> Unit,
+    onAddTime: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
     val strings = LocalizationManager.strings
     val h = summary.actualMinutes / 60
     val m = summary.actualMinutes % 60
@@ -1019,14 +1114,33 @@ private fun SessionSummaryDialog(summary: SessionSummary, onDismiss: () -> Unit)
                         Text(temptSummary, style = MaterialTheme.typography.bodySmall, color = OnSurface2)
                     }
                 }
+
+                if (askDone) {
+                    HorizontalDivider(color = OnSurface2.copy(alpha = 0.15f))
+                    Text("Is this task done?", style = MaterialTheme.typography.bodyMedium, color = OnSurface, fontWeight = FontWeight.SemiBold)
+                    if (canAddTime) {
+                        Text("Not yet? Keep going:", style = MaterialTheme.typography.bodySmall, color = OnSurface2)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(15, 30, 45, 60).forEach { minutes ->
+                                OutlinedButton(
+                                    onClick = { onAddTime(minutes) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) { Text("+${minutes}m") }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
+                onClick = if (askDone) onMarkDone else onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = Purple80)
-            ) { Text("Done") }
-        }
+            ) { Text(if (askDone) "Yes, mark done" else "Done") }
+        },
+        dismissButton = if (askDone) {
+            { TextButton(onClick = onDismiss) { Text("Not now", color = OnSurface2) } }
+        } else null
     )
 }
 

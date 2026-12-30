@@ -510,6 +510,8 @@ fun App() {
                                 )
                                 Screen.FOCUS           -> FocusScreen(
                                     preloadTask = focusPreloadTask,
+                                    // Used once: coming back later must not reload an old task.
+                                    onPreloadConsumed = { focusPreloadTask = null },
                                     onOpenAllowances = {
                                         blockerInitialTab = AppBlockerTabs.DAILY_ALLOWANCE
                                         currentScreen = Screen.BLOCK_APPS

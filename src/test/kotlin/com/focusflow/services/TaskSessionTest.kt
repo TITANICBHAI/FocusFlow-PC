@@ -48,6 +48,15 @@ class SessionChoicesTest {
     }
 
     @Test
+    fun aChoiceMadeByHandSurvivesPickingAPlainTask() {
+        val picked = SessionChoices(focusMode = true, intensity = "deep", requirePin = true).withTask(task("b"))
+
+        assertTrue(picked.focusMode)
+        assertEquals("deep", picked.intensity)
+        assertTrue(picked.requirePin)
+    }
+
+    @Test
     fun nothingFromATaskIsLeftAfterItsSession() {
         val after = SessionChoices(extraApps = setOf("mine.exe"))
             .withTask(task("a", listOf("game.exe"), "deep"))
