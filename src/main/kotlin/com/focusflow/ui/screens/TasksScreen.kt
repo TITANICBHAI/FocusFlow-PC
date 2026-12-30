@@ -32,6 +32,8 @@ import com.focusflow.services.SeriesEditScope
 import com.focusflow.services.SeriesInfo
 import com.focusflow.services.SeriesRole
 import com.focusflow.services.TaskSeriesService
+import com.focusflow.services.normalizeTaskTime
+import com.focusflow.services.parseTaskDate
 import com.focusflow.ui.components.DeleteTaskDialog
 import com.focusflow.ui.components.SeriesText
 import com.focusflow.ui.components.ShortcutTooltip
@@ -422,7 +424,10 @@ fun AddTaskDialog(onDismiss: () -> Unit, onSave: (Task) -> Unit) {
     var requirePin          by remember { mutableStateOf(false) }
     val curatedApps         = remember { InstalledAppsScanner.getCuratedApps() }
     val strings             = LocalizationManager.strings
-    val startDate = runCatching { LocalDate.parse(date.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull() ?: LocalDate.now()
+    // Typed values that cannot be understood are shown as errors, never silently replaced.
+    val dateError = date.isNotBlank() && parseTaskDate(date) == null
+    val timeError = time.isNotBlank() && normalizeTaskTime(time) == null
+    val startDate = parseTaskDate(date) ?: LocalDate.now()
     val endResult = if (recurring) TaskSeriesService.resolveEndDate(endText, startDate) else EndDateResult.Valid(null)
 
     AlertDialog(
@@ -436,8 +441,8 @@ fun AddTaskDialog(onDismiss: () -> Unit, onSave: (Task) -> Unit) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(strings.tasksFieldTitle) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), singleLine = true)
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text(strings.tasksFieldDescOpt) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(strings.tasksFieldDate) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true)
-                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text(strings.tasksFieldTime) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true)
+                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(strings.tasksFieldDate) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true, isError = dateError, supportingText = inputHint(dateError, "Use YYYY-MM-DD"))
+                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text(strings.tasksFieldTime) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true, isError = timeError, supportingText = inputHint(timeError, "Use HH:mm, e.g. 09:00"))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(strings.tasksFieldDurationLabel, color = OnSurface2, style = MaterialTheme.typography.bodySmall)
@@ -590,10 +595,10 @@ fun AddTaskDialog(onDismiss: () -> Unit, onSave: (Task) -> Unit) {
         confirmButton = {
             Button(
                 onClick = {
-                    if (title.isBlank()) return@Button
-                    val parsedDate = try { LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE) } catch (_: Exception) { LocalDate.now() }
+                    if (title.isBlank() || dateError || timeError) return@Button
+                    val parsedDate = parseTaskDate(date) ?: LocalDate.now()
                     val tagList = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                    onSave(Task(id = UUID.randomUUID().toString(), title = title.trim(), description = description.trim(), durationMinutes = duration.toIntOrNull() ?: 25, scheduledDate = parsedDate, scheduledTime = time.ifBlank { null }, priority = priority, tags = tagList, focusMode = focusMode, focusIntensity = if (focusMode) focusIntensity else "standard", focusBlockedApps = if (focusMode) selectedBlockedApps.toList() else emptyList(), focusRequirePin = focusMode && requirePin, recurring = recurring, recurringType = if (recurring) recurringType else null, recurringUntil = if (recurring) (endResult as? EndDateResult.Valid)?.date else null, createdAt = LocalDateTime.now()))
+                    onSave(Task(id = UUID.randomUUID().toString(), title = title.trim(), description = description.trim(), durationMinutes = duration.toIntOrNull() ?: 25, scheduledDate = parsedDate, scheduledTime = normalizeTaskTime(time), priority = priority, tags = tagList, focusMode = focusMode, focusIntensity = if (focusMode) focusIntensity else "standard", focusBlockedApps = if (focusMode) selectedBlockedApps.toList() else emptyList(), focusRequirePin = focusMode && requirePin, recurring = recurring, recurringType = if (recurring) recurringType else null, recurringUntil = if (recurring) (endResult as? EndDateResult.Valid)?.date else null, createdAt = LocalDateTime.now()))
                 },
                 enabled = endResult !is EndDateResult.Invalid,
                 colors = ButtonDefaults.buttonColors(containerColor = Purple80)
@@ -650,7 +655,10 @@ fun EditTaskDialog(
     val showScope = role == SeriesRole.COPY && seriesActive
     val futureScope = showScope && editScope == SeriesEditScope.THIS_AND_FUTURE
     val showRecurrence = role != SeriesRole.COPY || futureScope
-    val startDate = runCatching { LocalDate.parse(date.trim(), DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
+    // Typed values that cannot be understood are shown as errors, never silently replaced.
+    val dateError = date.isNotBlank() && parseTaskDate(date) == null
+    val timeError = time.isNotBlank() && normalizeTaskTime(time) == null
+    val startDate = parseTaskDate(date)
         ?: task.scheduledDate ?: LocalDate.now()
     val endResult = if (showRecurrence && (futureScope || recurring)) TaskSeriesService.resolveEndDate(endText, startDate)
                     else EndDateResult.Valid(null)
@@ -708,8 +716,8 @@ fun EditTaskDialog(
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(strings.tasksFieldTitle) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), singleLine = true)
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text(strings.tasksFieldDesc) }, modifier = Modifier.fillMaxWidth(), colors = fieldColors(), maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(strings.tasksFieldDateShort) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true)
-                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text(strings.tasksFieldTime) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true)
+                    OutlinedTextField(value = date, onValueChange = { date = it }, label = { Text(strings.tasksFieldDateShort) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true, isError = dateError, supportingText = inputHint(dateError, "Use YYYY-MM-DD"))
+                    OutlinedTextField(value = time, onValueChange = { time = it }, label = { Text(strings.tasksFieldTime) }, modifier = Modifier.weight(1f), colors = fieldColors(), singleLine = true, isError = timeError, supportingText = inputHint(timeError, "Use HH:mm, e.g. 09:00"))
                 }
                 if (futureScope) {
                     Text(SeriesText.dateHint, color = OnSurface2, style = MaterialTheme.typography.bodySmall)
@@ -868,11 +876,12 @@ fun EditTaskDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsedDate = try { LocalDate.parse(date, DateTimeFormatter.ISO_LOCAL_DATE) } catch (_: Exception) { task.scheduledDate }
+                    if (dateError || timeError) return@Button
+                    val parsedDate = parseTaskDate(date) ?: task.scheduledDate
                     val tagList = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                     val endDate = (endResult as? EndDateResult.Valid)?.date
                     val isCopy = role == SeriesRole.COPY
-                    val edited = task.copy(title = title.trim(), description = description.trim(), durationMinutes = duration.toIntOrNull() ?: task.durationMinutes, scheduledDate = parsedDate, scheduledTime = time.ifBlank { null }, priority = priority, tags = tagList, focusMode = focusMode, focusIntensity = if (focusMode) focusIntensity else "standard", focusBlockedApps = if (focusMode) selectedBlockedApps.toList() else emptyList(), focusRequirePin = focusMode && requirePin, recurring = if (isCopy) task.recurring else recurring, recurringType = if (isCopy) task.recurringType else if (recurring) recurringType else null, recurringUntil = if (!isCopy && recurring) endDate else null)
+                    val edited = task.copy(title = title.trim(), description = description.trim(), durationMinutes = duration.toIntOrNull() ?: task.durationMinutes, scheduledDate = parsedDate, scheduledTime = normalizeTaskTime(time), priority = priority, tags = tagList, focusMode = focusMode, focusIntensity = if (focusMode) focusIntensity else "standard", focusBlockedApps = if (focusMode) selectedBlockedApps.toList() else emptyList(), focusRequirePin = focusMode && requirePin, recurring = if (isCopy) task.recurring else recurring, recurringType = if (isCopy) task.recurringType else if (recurring) recurringType else null, recurringUntil = if (!isCopy && recurring) endDate else null)
                     onSave(edited, editScope, if (futureScope) SeriesEdit(recurringType, endDate) else null)
                 },
                 enabled = endResult !is EndDateResult.Invalid,
@@ -907,6 +916,9 @@ fun EditTaskDialog(
         )
     }
 }
+
+private fun inputHint(error: Boolean, hint: String): (@Composable () -> Unit)? =
+    if (error) { { Text(hint) } } else null
 
 @Composable
 private fun fieldColors() = OutlinedTextFieldDefaults.colors(focusedBorderColor = Purple80, unfocusedBorderColor = OnSurface2)

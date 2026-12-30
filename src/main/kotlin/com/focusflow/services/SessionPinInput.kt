@@ -10,7 +10,9 @@ object SessionPinInput {
     }
 
     fun matches(raw: String, storedHash: String?): Boolean {
-        if (storedHash.isNullOrBlank()) return false
+        if (storedHash.isNullOrBlank() || raw.isBlank()) return false
+        // The user's own PIN is compared as typed; a shown one-time code may be typed in groups.
+        if (sha256(raw) == storedHash) return true
         val normalized = normalize(raw)
         if (normalized.isBlank()) return false
         return sha256(normalized) == storedHash

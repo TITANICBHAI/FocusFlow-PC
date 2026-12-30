@@ -1,5 +1,6 @@
 package com.focusflow.ui.screens
 
+import com.focusflow.services.parseTypedDomain
 import com.focusflow.ui.components.FfVerticalScrollbar
 import com.focusflow.ui.components.ShortcutTooltip
 import androidx.compose.foundation.background
@@ -73,6 +74,7 @@ fun VpnNetworkScreen() {
 
     var rules               by remember { mutableStateOf(listOf<NetworkCutoffRule>()) }
     var newPattern          by remember { mutableStateOf("") }
+    var patternRefused      by remember { mutableStateOf(false) }
     var newMode             by remember { mutableStateOf(NetworkRuleMode.DOMAIN) }
     var appSpecific         by remember { mutableStateOf(false) }
     var newTargetProcess    by remember { mutableStateOf("") }
@@ -371,7 +373,11 @@ fun VpnNetworkScreen() {
 
                     OutlinedTextField(
                         value = newPattern,
-                        onValueChange = { newPattern = it },
+                        onValueChange = { newPattern = it; patternRefused = false },
+                        isError = patternRefused,
+                        supportingText = if (patternRefused) {
+                            { Text("Enter a web address such as reddit.com", color = Warning) }
+                        } else null,
                         placeholder = {
                             Text(
                                 if (newMode == NetworkRuleMode.DOMAIN) "e.g. reddit.com" else "e.g. casino, betting",
@@ -479,8 +485,12 @@ fun VpnNetworkScreen() {
 
                     Button(
                         onClick = {
-                            val pat = newPattern.trim().lowercase()
-                            if (pat.isBlank()) return@Button
+                            val pat = if (newMode == NetworkRuleMode.DOMAIN) parseTypedDomain(newPattern)
+                                      else newPattern.trim().lowercase()
+                            if (pat.isNullOrBlank()) {
+                                patternRefused = newPattern.isNotBlank()
+                                return@Button
+                            }
                             val targetProc = if (appSpecific && newTargetProcess.isNotBlank()) {
                                 newTargetProcess.trim().lowercase().let {
                                     if (!it.endsWith(".exe")) "$it.exe" else it

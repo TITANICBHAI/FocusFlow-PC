@@ -61,6 +61,13 @@ object BreakEnforcer {
 
     }
 
+    /** Changes the focus length only; breaks and cycles stay as they are. */
+    fun saveWorkMinutes(minutes: Int) {
+        val work = minutes.coerceAtLeast(1)
+        Database.setSetting("pomodoro_work", work.toString())
+        _state.value = _state.value.copy(workMinutes = work)
+    }
+
     fun onSessionCompleted() {
         val current = _state.value
         val newCycle = current.cycleNumber + 1

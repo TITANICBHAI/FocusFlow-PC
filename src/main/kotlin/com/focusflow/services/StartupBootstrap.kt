@@ -1,8 +1,10 @@
 package com.focusflow.services
 
+import com.focusflow.data.models.NetworkRuleMode
 import com.focusflow.data.Database
 import com.focusflow.enforcement.AppBlocker
 import com.focusflow.enforcement.EnforcementLog
+import com.focusflow.enforcement.FirewallOwner
 import com.focusflow.enforcement.FloatingBlockOverlay
 import com.focusflow.enforcement.KillSwitchService
 import com.focusflow.enforcement.NetworkBlocker
@@ -112,6 +114,7 @@ object StartupBootstrap {
             timer.step("ProcessMonitor.start") { ProcessMonitor.start() }
             timer.step("BreakEnforcer.load") { BreakEnforcer.loadSettings() }
             timer.step("NuclearMode.load") { NuclearMode.loadFromDb() }
+            timer.step("InterruptedSessions.cleanup") { InterruptedSessionCleanup.schedule() }
             timer.step("TaskAlarm.start") { TaskAlarmService.start() }
             timer.step("KillSwitch.load") { KillSwitchService.loadFromDb() }
             timer.step("Watchdog.install") { WatchdogInstaller.install() }
@@ -137,9 +140,14 @@ object StartupBootstrap {
             timer.step("DailyAllowance.start") { DailyAllowanceTracker.start() }
             timer.step("Firewall.sync") { NetworkBlocker.syncFromFirewall() }
             timer.step("Hosts.monitor") {
-                if (HostsBlocker.getBlockedDomains().isNotEmpty()) {
-                    HostsBlocker.startMonitor()
-                }
+                // Saved rules are applied again: the entries may never have been written (no
+                // administrator rights at the time) or were lost, for example after a restore.
+                val saved = runCatching { Database.getNetworkCutoffRules() }.getOrDefault(emptyList())
+                HostsBlocker.restoreSavedRules(saved)
+                saved.filter { it.enabled && it.mode == NetworkRuleMode.DOMAIN }
+                    .mapNotNull { it.targetProcess }
+                    // Queued, so a slow firewall cannot hold up the rest of start-up.
+                    .forEach { NetworkBlocker.requestRule(it, FirewallOwner.USER) }
             }
 
             timer.step("WeeklyReport.start") {

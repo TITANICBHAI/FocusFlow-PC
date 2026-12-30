@@ -50,6 +50,27 @@ object HostsBlocker {
     /** Tracks the last-known good set of blocked domains for the monitor loop. */
     @Volatile private var monitoredDomains: Set<String> = emptySet()
 
+    internal var hostsFileForTest: java.io.File? = null
+
+    private fun hostsFile(): java.io.File = hostsFileForTest ?: java.io.File(HOSTS_PATH)
+
+    /** Puts the saved, switched-on website rules back into the hosts file. */
+    fun restoreSavedRules(rules: List<com.focusflow.data.models.NetworkCutoffRule>) {
+        val wanted = rules
+            .filter { it.enabled && it.mode == com.focusflow.data.models.NetworkRuleMode.DOMAIN }
+            .mapNotNull { parseTypedDomain(it.pattern) }
+        monitoredDomains = monitoredDomains + getBlockedDomains() + wanted
+        if (monitoredDomains.isEmpty()) return
+        reapplyMissingBlocks()
+        startMonitor()
+    }
+
+    internal fun resetForTest() {
+        stopMonitor()
+        monitoredDomains = emptySet()
+        hostsFileForTest = null
+    }
+
     // ── Layer 1: Write ────────────────────────────────────────────────────────
 
     sealed class BlockResult {
@@ -69,32 +90,9 @@ object HostsBlocker {
         if (!isWindows) return BlockResult.NotWindows
         if (!canWriteHostsFile()) return BlockResult.NoAdmin
 
-        val root = domain.lowercase().removePrefix("www.").trim()
+        val root = parseTypedDomain(domain) ?: return BlockResult.Error("Not a web address")
         return try {
-            synchronized(writeLock) {
-                val hostsFile = java.io.File(HOSTS_PATH)
-                val existing  = normalizeContent(hostsFile.readText())
-                val sb        = StringBuilder(existing)
-                if (!existing.endsWith("\n")) sb.append("\n")
-
-                var anyAdded = false
-                SUBDOMAINS.forEach { prefix ->
-                    val fqdn = "$prefix$root"
-                    LOOPBACK_ADDRESSES.forEach { address ->
-                        val line = "$address  $fqdn  $MARKER\n"
-                        if (!existing.contains("$address  $fqdn  $MARKER")) {
-                            sb.append(line)
-                            anyAdded = true
-                        }
-                    }
-                }
-
-                if (!anyAdded) return BlockResult.AlreadyBlocked
-
-                atomicWriteHosts(hostsFile, sb.toString())
-                flushDnsCache()
-                monitoredDomains = monitoredDomains + root
-            }
+            if (!writeEntries(root)) return BlockResult.AlreadyBlocked
             // Layer 2: verify (outside the lock — nslookup is slow and blocks nothing)
             if (verifyBlock(root)) BlockResult.Success else BlockResult.VerificationFail
         } catch (e: Exception) {
@@ -102,20 +100,47 @@ object HostsBlocker {
         }
     }
 
+    /** Adds whichever entries for [root] are missing. False when all of them were there. */
+    private fun writeEntries(root: String): Boolean = synchronized(writeLock) {
+        val hostsFile = hostsFile()
+        val existing  = normalizeContent(hostsFile.readText())
+        val sb        = StringBuilder(existing)
+        if (!existing.endsWith("\n")) sb.append("\n")
+
+        var anyAdded = false
+        SUBDOMAINS.forEach { prefix ->
+            val fqdn = "$prefix$root"
+            LOOPBACK_ADDRESSES.forEach { address ->
+                if (!existing.contains("$address  $fqdn  $MARKER")) {
+                    sb.append("$address  $fqdn  $MARKER\n")
+                    anyAdded = true
+                }
+            }
+        }
+
+        if (anyAdded) {
+            atomicWriteHosts(hostsFile, sb.toString())
+            flushDnsCache()
+        }
+        monitoredDomains = monitoredDomains + root
+        anyAdded
+    }
+
     fun unblockDomain(domain: String): Boolean {
         if (!isWindows) return false
-        val root = domain.lowercase().removePrefix("www.").trim()
+        val typed = domain.lowercase().removePrefix("www.").trim()
+        val names = listOfNotNull(typed, parseTypedDomain(domain)).distinct()
         return try {
             synchronized(writeLock) {
-                val hostsFile = java.io.File(HOSTS_PATH)
+                val hostsFile = hostsFile()
                 val lines     = normalizeContent(hostsFile.readText()).lines()
                 val exactEntries = LOOPBACK_ADDRESSES.flatMap { address ->
-                    SUBDOMAINS.map { prefix -> "$address  $prefix$root  $MARKER" }
+                    names.flatMap { name -> SUBDOMAINS.map { prefix -> "$address  $prefix$name  $MARKER" } }
                 }.toSet()
                 val filtered = lines.filter { it.trim() !in exactEntries }
                 atomicWriteHosts(hostsFile, filtered.joinToString("\n") + "\n")
                 flushDnsCache()
-                monitoredDomains = monitoredDomains - root
+                monitoredDomains = monitoredDomains - names.toSet()
             }
             true
         } catch (_: Exception) { false }
@@ -125,7 +150,7 @@ object HostsBlocker {
         if (!isWindows) return false
         return try {
             synchronized(writeLock) {
-                val hostsFile = java.io.File(HOSTS_PATH)
+                val hostsFile = hostsFile()
                 val lines     = normalizeContent(hostsFile.readText()).lines()
                 val filtered  = lines.filter { !it.contains(MARKER) }
                 atomicWriteHosts(hostsFile, filtered.joinToString("\n") + "\n")
@@ -139,7 +164,7 @@ object HostsBlocker {
     fun getBlockedDomains(): List<String> {
         if (!isWindows) return emptyList()
         return try {
-            normalizeContent(java.io.File(HOSTS_PATH).readText())
+            normalizeContent(hostsFile().readText())
                 .lines()
                 .filter { it.contains(MARKER) }
                 .mapNotNull { line ->
@@ -152,9 +177,17 @@ object HostsBlocker {
                         .substringBefore(MARKER).trim()
                         .takeIf { it.isNotBlank() }
                 }
-                // Deduplicate: return only the root (no www./m./mobile./app. prefixes)
-                .filter { d -> SUBDOMAINS.none { prefix -> prefix.isNotEmpty() && d.startsWith(prefix) } }
+                .mapNotNull(::parseTypedDomain)
                 .distinct()
+                // Leave out an entry only when it is a variant of another blocked name:
+                // "app.slack.com" blocked on its own must stay.
+                .let { names ->
+                    names.filterNot { name ->
+                        SUBDOMAINS.any { prefix ->
+                            prefix.isNotEmpty() && name.startsWith(prefix) && name.removePrefix(prefix) in names
+                        }
+                    }
+                }
         } catch (_: Exception) { emptyList() }
     }
 
@@ -187,7 +220,7 @@ object HostsBlocker {
         if (!isWindows) return 0f
         return try {
             val root    = domain.lowercase().removePrefix("www.").trim()
-            val content = normalizeContent(java.io.File(HOSTS_PATH).readText())
+            val content = normalizeContent(hostsFile().readText())
             val present = SUBDOMAINS.count { prefix ->
                 LOOPBACK_ADDRESSES.all { address ->
                     content.contains("$address  $prefix$root  $MARKER")
@@ -233,12 +266,12 @@ object HostsBlocker {
         if (domains.isEmpty()) return
 
         try {
-            val content = normalizeContent(java.io.File(HOSTS_PATH).readText())
+            val content = normalizeContent(hostsFile().readText())
             val needsRepair = domains.any { root ->
                 SUBDOMAINS.any { prefix -> !content.contains("127.0.0.1  $prefix$root  $MARKER") }
             }
             if (needsRepair) {
-                domains.forEach { root -> blockDomain(root) }
+                domains.forEach { root -> writeEntries(root) }
             }
         } catch (_: Exception) {}
     }
@@ -274,6 +307,6 @@ object HostsBlocker {
 
     fun canWriteHostsFile(): Boolean {
         if (!isWindows) return false
-        return try { java.io.File(HOSTS_PATH).canWrite() } catch (_: Exception) { false }
+        return try { hostsFile().canWrite() } catch (_: Exception) { false }
     }
 }

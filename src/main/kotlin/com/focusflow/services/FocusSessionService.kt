@@ -181,9 +181,18 @@ object FocusSessionService {
         val writer = sessionWriterForTest
         val failureLogger = sessionWriteFailureLoggerForTest
 
+        // Here, not in a screen: the screen that started the session may not be open any more.
+        runCatching { FocusModeExtras.release() }
+            .onFailure { EnforcementLog.warn("FocusSessionService", "Could not switch off the session's Focus Mode", it) }
+
         // Clear state immediately — UI reflects session end without waiting for DB
         _state.value = SessionState()
         sessionId    = null
+
+        // One small write, done now: a delayed job could be dropped at shutdown or run after a
+        // newer session's PIN had been made.
+        runCatching { SessionPin.discardOneTime() }
+            .onFailure { EnforcementLog.warn("FocusSessionService", "Could not forget the one-time Session PIN", it) }
 
         // Async firewall cleanup — state is already cleared so enforcement is logically
         // ended; the slow PowerShell process runs in the background without holding any
@@ -276,7 +285,7 @@ object FocusSessionService {
                     SystemTrayManager.updateTooltip("FocusFlow — $taskName (${mins}m left)")
                 }
 
-                if (newElapsed >= current.totalSeconds) {
+                if (countSecond()) {
                     withContext(Dispatchers.Main) { end(completed = true) }
                     return@launch
                 }
@@ -290,15 +299,19 @@ object FocusSessionService {
                         }
                     }
                 }
-
-                // Re-read current state after the delay — pause() or end() may have fired
-                // while the coroutine was suspended. If the session is no longer active or
-                // is now paused, abort the write-back so we never overwrite isPaused = true.
-                val latest = _state.value
-                if (!latest.isActive || latest.isPaused) return@launch
-                _state.value = latest.copy(elapsedSeconds = newElapsed)
             }
         }
+    }
+
+    /** Counts one second of the running session. True when its time is up. */
+    internal fun countSecond(): Boolean {
+        // Read the state now: pause() or end() may have fired while the timer was waiting.
+        val latest = _state.value
+        if (!latest.isActive || latest.isPaused) return false
+        val elapsed = latest.elapsedSeconds + 1
+        // Stored before the session ends, so the last second is part of the record.
+        _state.value = latest.copy(elapsedSeconds = elapsed)
+        return elapsed >= latest.totalSeconds
     }
 
     @Synchronized

@@ -1,6 +1,7 @@
 package com.focusflow.services
 
 import com.focusflow.data.Database
+import com.focusflow.data.requireSuccess
 import com.focusflow.data.models.FocusLauncherSession
 import com.focusflow.data.models.FocusLauncherSessionApp
 import com.focusflow.enforcement.LauncherAppIssue
@@ -127,13 +128,19 @@ object FocusLauncherService {
         taskbarGuardJob = null
     }
 
-    /** Generate and persist the one-time PIN for the next launcher session. */
-    fun preparePin(): String {
-        val plain = PinPolicy.generate()
-        sessionPinHash = sha256(plain)
-        Database.setSetting(LAUNCHER_PIN_KEY, sessionPinHash)
-        _sessionPin.value = plain
-        return plain
+    /**
+     * Store the PIN of the next launcher session. That is the user's own Session PIN when they
+     * have one, and then null is returned; otherwise a new one-time code, to be shown once.
+     * Throws if it cannot be saved: a session must never start with a PIN that will not be accepted.
+     */
+    fun preparePin(): String? {
+        val own = SessionPin.ownPinHash()
+        val oneTime = if (own == null) PinPolicy.generate() else null
+        val hash = own ?: sha256(checkNotNull(oneTime))
+        Database.writeSetting(LAUNCHER_PIN_KEY, hash).requireSuccess("save the Focus Launcher PIN")
+        sessionPinHash = hash
+        _sessionPin.value = oneTime.orEmpty()
+        return oneTime
     }
 
     /**
@@ -156,7 +163,8 @@ object FocusLauncherService {
      * failure, stale session, or dismissed setup cannot become an exit bypass.
      */
     fun verifyPin(raw: String): Boolean {
-        val stored = Database.getSetting(LAUNCHER_PIN_KEY)
+        // The copy in memory stands in if the database cannot be read during the session.
+        val stored = Database.getSetting(LAUNCHER_PIN_KEY)?.takeIf { it.isNotBlank() } ?: sessionPinHash
         return SessionPinInput.matches(raw, stored)
     }
 

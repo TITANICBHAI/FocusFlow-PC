@@ -44,6 +44,7 @@ import com.focusflow.enforcement.StartupState
 import com.focusflow.enforcement.WindowsStartupManager
 import com.focusflow.enforcement.isWindows
 import com.focusflow.i18n.AppLanguage
+import com.focusflow.services.BreakEnforcer
 import com.focusflow.i18n.LocalizationManager
 import com.focusflow.ui.screens.LATEST_CHANGELOG_VERSION
 import com.focusflow.ui.theme.*
@@ -254,7 +255,7 @@ private suspend fun applyOnboardingSelections(
         if (selectedPresets.isNotEmpty()) {
             Database.setSetting("onboarding_presets", selectedPresets.joinToString(","))
         }
-        Database.setSetting("default_focus_minutes", focusDuration.toString())
+        BreakEnforcer.saveWorkMinutes(focusDuration)
         Database.setSetting("theme_mode", theme)
         // Mark current version as seen so the "What's New" banner never shows
         // on a fresh install — it's only for users upgrading from an older build.

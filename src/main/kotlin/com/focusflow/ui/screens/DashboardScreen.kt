@@ -1,5 +1,6 @@
 package com.focusflow.ui.screens
 
+import com.focusflow.services.SessionEndRules
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
@@ -72,6 +73,10 @@ import java.time.format.DateTimeFormatter
 fun DashboardScreen(refreshKey: Int = 0, onStartFocus: (Task) -> Unit, onNavigateTasks: () -> Unit) {
     val today   = LocalDate.now()
     val session by FocusSessionService.state.collectAsState()
+    var lockUntilTimer by remember { mutableStateOf(false) }
+    LaunchedEffect(session.isActive) {
+        lockUntilTimer = withContext(Dispatchers.IO) { Database.getSetting("focus_lock_until_timer") == "true" }
+    }
     val scope   = rememberCoroutineScope()
 
     var tasks            by remember { mutableStateOf(listOf<Task>()) }
@@ -232,12 +237,17 @@ fun DashboardScreen(refreshKey: Int = 0, onStartFocus: (Task) -> Unit, onNavigat
                     )
                     TextButton(
                         onClick        = {
-                            if (SessionPin.isSet()) showEndPinDialog = true
-                            else FocusSessionService.end(completed = false)
+                            when (SessionEndRules.action(lockUntilTimer, SessionPin.isSet())) {
+                                SessionEndRules.Action.LOCKED  -> { /* timer must expire */ }
+                                SessionEndRules.Action.ASK_PIN -> showEndPinDialog = true
+                                SessionEndRules.Action.END     -> FocusSessionService.end(completed = false)
+                            }
                         },
+                        enabled        = !lockUntilTimer,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
-                        Text(strings.dashEnd, color = Error, style = MaterialTheme.typography.bodySmall)
+                        Text(if (lockUntilTimer) strings.focusLocked else strings.dashEnd,
+                            color = if (lockUntilTimer) OnSurface2 else Error, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
